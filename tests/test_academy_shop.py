@@ -283,17 +283,26 @@ def test_a_combined_course_is_one_order_with_its_own_dates(world):
     assert order["course_title"].startswith("Acrylic and Gel Polish") and [s["date"] for s in order["sessions"]] == ["2027-02-10"]
     orders = w["shop"].orders()
     assert [(o["course_id"], int(o["amount"])) for o in orders] == [(BUNDLE, 60000)]
+    n_orders = len(orders)
     # One email to the learner and one to the school; the webhook after it adds nothing.
-    assert len(w["emails"]) == 2 and "£600" in w["emails"][0][2]
+    assert len(w["emails"]) == 2 and "£600" in w["emails"][0][2] and "Choose your course date" in w["emails"][0][2]
+    # Bought when there is no date to choose: the learner is told the school will be in touch, and the school is told to.
+    before = len(w["emails"])
+    call(w, "POST /shop/admin", body={"action": "add_date", "course_id": "gel-polish", "date": "2027-03-01", "start": "09:00", "end": "17:00"}, **ADMIN)
+    call(w, "POST /shop/admin", body={"action": "update_date", "key": "gel-polish#2027-03-01#0900", "status": "closed"}, **ADMIN)
+    t2, cs2 = buy(w, what="gel-polish")
+    assert call(w, "GET /shop/orders/{token}", params={"token": t2}, query={"cs": cs2})[1]["sessions"] == []
+    assert "we will be in touch" in w["emails"][before][2] and "NO OPEN DATE" in w["emails"][before + 1][2]
+    assert len(w["emails"]) == before + 2
     raw, headers = signed({"type": "checkout.session.completed", "data": {"object": {k: v for k, v in w["checkouts"][cs].items() if k != "_kw"}}})
     call(w, "POST /shop/stripe/webhook", raw=raw, headers=headers)
-    assert len(w["shop"].orders()) == 1 and len(w["emails"]) == 2
+    assert len(w["shop"].orders()) == n_orders + 1 and len(w["emails"]) == before + 2
     # Only a combined date will do.
     assert call(w, "POST /shop/orders/{token}/book", params={"token": token}, body={"session": f"{COURSE}#2027-02-01#0900"})[0] == 409
     code, booked = call(w, "POST /shop/orders/{token}/book", params={"token": token}, body={"session": f"{BUNDLE}#2027-02-10#0900"})
     assert code == 200 and booked["status"] == "booked" and booked["session"]["note"] == "Day two is 11 February"
     view = call(w, "GET /shop/admin", **ADMIN)[1]
-    assert sorted((s["course_id"], s["taken"]) for s in view["sessions"]) == [("acrylic", 0), (BUNDLE, 1)]
+    assert sorted((s["course_id"], s["taken"]) for s in view["sessions"]) == [("acrylic", 0), (BUNDLE, 1), ("gel-polish", 0)]
     assert BUNDLE in [c["id"] for c in view["courses"] if c["on_sale"]]
 
 

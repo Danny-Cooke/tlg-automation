@@ -177,15 +177,23 @@ def fulfil(store: ShopStore, checkout: dict) -> dict | None:
         siblings=[], bundle_title="")
     if created:
         title = bought["title"]
+        # No date to choose is normal (user 2026-11-30): the school gets in touch and arranges one.
+        dates = bool(open_sessions(store, bought["id"]))
+        next_step = (["Choose your course date here (keep this link, it is yours alone):", booking_url(token), "",
+                      "If none of the dates suit, reply to this email and we will help."] if dates else
+                     ["Your place is secured. We are finalising the next dates for this course, and we will be in touch with you personally very soon to arrange a date that suits you.", "",
+                      "Your booking is here any time (keep this link, it is yours alone):", booking_url(token), "",
+                      "If you have any questions in the meantime, just reply to this email."])
         log.info("SHOP paid: %s for %s (%s)", title, first["email"], money(total))
         mailer.send(first["email"], f"Your booking: {title}", "\n".join([
             f"Hi {first['name'].split(' ')[0] if first['name'] else 'there'},", "",
             f"Thank you for booking with The Looking Glass Beauty School: {title}. We have received your payment of {money(total)}.", "",
-            "Choose your course date here (keep this link, it is yours alone):", booking_url(token), "",
-            "If none of the dates suit, reply to this email and we will help.", "", "The Looking Glass Beauty School", "4a Roushill, Shrewsbury SY1 1PQ"]))
+            *next_step, "", "The Looking Glass Beauty School", "4a Roushill, Shrewsbury SY1 1PQ"]))
         mailer.school(f"Course sold: {title}", "\n".join([
             f"{first['name']} ({first['email']}, {first['phone'] or 'no phone given'}) has paid {money(total)} for: {title}.",
-            "They have not chosen a date yet. They are on your course dates page under 'Paid, no date chosen yet'."]))
+            "They have not chosen a date yet. They are on your course dates page under 'Paid, no date chosen yet'." if dates else
+            "THERE IS NO OPEN DATE FOR THIS COURSE. They have been told you will be in touch to arrange one: please contact them. "
+            "They are on your course dates page under 'Paid, no date chosen yet'."]))
     return first
 
 
