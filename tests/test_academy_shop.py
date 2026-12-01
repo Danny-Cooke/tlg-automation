@@ -49,6 +49,7 @@ def world(monkeypatch):
                                 "efile": {"on_sale": False, "price_pence": 28000, "places": 4}, "builder-gel": {"on_sale": True, "price_pence": 20000, "places": 4},
                                 "lash-brow": {}}.items():
             monkeypatch.setitem(content.courses()[cid], "shop", shop_block)
+        monkeypatch.setattr(shop, "SELF_BOOKING", True)  # these tests cover buyers choosing their own date; the default is below
         monkeypatch.setattr(content, "bundles", lambda: {
             BUNDLE: {"id": BUNDLE, "title": "Acrylic and Gel Polish: both courses", "courses": ["acrylic", "gel-polish"], "price_pence": 60000, "on_sale": True, "short": "Both."},
             "builder-gel-and-efile": {"id": "builder-gel-and-efile", "title": "Builder Gel and Electric File: both courses", "courses": ["builder-gel", "efile"], "price_pence": 37500, "on_sale": True}})
@@ -292,7 +293,7 @@ def test_a_combined_course_is_one_order_with_its_own_dates(world):
     call(w, "POST /shop/admin", body={"action": "update_date", "key": "gel-polish#2027-03-01#0900", "status": "closed"}, **ADMIN)
     t2, cs2 = buy(w, what="gel-polish")
     assert call(w, "GET /shop/orders/{token}", params={"token": t2}, query={"cs": cs2})[1]["sessions"] == []
-    assert "we will be in touch" in w["emails"][before][2] and "NO OPEN DATE" in w["emails"][before + 1][2]
+    assert "24 business hours" in w["emails"][before][2] and "PLEASE CONTACT THEM" in w["emails"][before + 1][2]
     assert len(w["emails"]) == before + 2
     raw, headers = signed({"type": "checkout.session.completed", "data": {"object": {k: v for k, v in w["checkouts"][cs].items() if k != "_kw"}}})
     call(w, "POST /shop/stripe/webhook", raw=raw, headers=headers)
@@ -304,6 +305,21 @@ def test_a_combined_course_is_one_order_with_its_own_dates(world):
     view = call(w, "GET /shop/admin", **ADMIN)[1]
     assert sorted((s["course_id"], s["taken"]) for s in view["sessions"]) == [("acrylic", 0), (BUNDLE, 1), ("gel-polish", 0)]
     assert BUNDLE in [c["id"] for c in view["courses"] if c["on_sale"]]
+
+
+def test_by_default_the_buyer_picks_nothing_and_the_school_arranges_the_date(world, monkeypatch):
+    w = world
+    monkeypatch.setattr(shop, "SELF_BOOKING", False)
+    add_date(w)
+    token, cs = buy(w)
+    code, order = call(w, "GET /shop/orders/{token}", params={"token": token}, query={"cs": cs})
+    assert code == 200 and order["status"] == "paid" and order["sessions"] == []  # a date is open, but it is not offered
+    assert "24 business hours" in w["emails"][0][2] and "PLEASE CONTACT THEM" in w["emails"][1][2]
+    assert call(w, "POST /shop/orders/{token}/book", params={"token": token}, body={"session": f"{COURSE}#2027-02-01#0900"})[0] == 409
+    # The school puts them on the date; their page then shows it.
+    assert call(w, "POST /shop/admin", body={"action": "book", "token": token, "key": f"{COURSE}#2027-02-01#0900"}, **ADMIN)[0] == 200
+    order = call(w, "GET /shop/orders/{token}", params={"token": token})[1]
+    assert order["status"] == "booked" and order["session"]["date"] == "2027-02-01"
 
 
 def test_stripe_form_encoding_and_signature_helper():

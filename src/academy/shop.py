@@ -53,6 +53,9 @@ log.setLevel(os.environ.get("LOG_LEVEL", "INFO"))
 
 SALON_TZ = zoneinfo.ZoneInfo("Europe/London")
 DEFAULT_PLACES = 4
+# False (user, 2026-12-01): buyers are not asked to pick a date. The school contacts them and puts them on one
+# from the course-dates page. True brings back the choice of open dates on the buyer's booking page.
+SELF_BOOKING = False
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 _TOKEN = re.compile(r"^[A-Za-z0-9_-]{20,80}$")
@@ -145,7 +148,7 @@ def public_order(store: ShopStore, order: dict) -> dict:
            "test": not order.get("livemode", False), "bundle_title": order.get("bundle_title", ""),
            "session": public_session(session) | {"status": session["status"]} if session else None}
     if order["status"] == "paid":
-        out["sessions"] = open_sessions(store, order["course_id"])
+        out["sessions"] = open_sessions(store, order["course_id"]) if SELF_BOOKING else []
     # Bought together: the other course's order, so one link reaches both.
     out["others"] = []
     for t in order.get("siblings", []):
@@ -178,10 +181,10 @@ def fulfil(store: ShopStore, checkout: dict) -> dict | None:
     if created:
         title = bought["title"]
         # No date to choose is normal (user 2026-11-30): the school gets in touch and arranges one.
-        dates = bool(open_sessions(store, bought["id"]))
+        dates = SELF_BOOKING and bool(open_sessions(store, bought["id"]))
         next_step = (["Choose your course date here (keep this link, it is yours alone):", booking_url(token), "",
                       "If none of the dates suit, reply to this email and we will help."] if dates else
-                     ["Your place is secured. We are finalising the next dates for this course, and we will be in touch with you personally very soon to arrange a date that suits you.", "",
+                     ["Your place is secured. We will be in contact with you within the next 24 business hours with the available dates, and to arrange the one that suits you.", "",
                       "Your booking is here any time (keep this link, it is yours alone):", booking_url(token), "",
                       "If you have any questions in the meantime, just reply to this email."])
         log.info("SHOP paid: %s for %s (%s)", title, first["email"], money(total))
@@ -192,7 +195,8 @@ def fulfil(store: ShopStore, checkout: dict) -> dict | None:
         mailer.school(f"Course sold: {title}", "\n".join([
             f"{first['name']} ({first['email']}, {first['phone'] or 'no phone given'}) has paid {money(total)} for: {title}.",
             "They have not chosen a date yet. They are on your course dates page under 'Paid, no date chosen yet'." if dates else
-            "THERE IS NO OPEN DATE FOR THIS COURSE. They have been told you will be in touch to arrange one: please contact them. "
+            "PLEASE CONTACT THEM WITH THE AVAILABLE DATES. They have been told you will be in contact within 24 business hours. "
+            "Once agreed, put them on the date with 'Put on this date'. "
             "They are on your course dates page under 'Paid, no date chosen yet'."]))
     return first
 
@@ -291,6 +295,8 @@ def handle(event: dict, store: ShopStore | None = None) -> dict:
             return _json(200, public_order(store, order))
 
         if route == "POST /shop/orders/{token}/book":
+            if not SELF_BOOKING:
+                return _json(409, {"error": "the school will contact you to arrange your date"})
             key = str(json.loads(event.get("body") or "{}").get("session", ""))
             session = store.get_session(key)
             if not session or session["date"] < today():

@@ -63,10 +63,10 @@
     }).join("");
     box.innerHTML = head + (list ? '<div class="tlg-note tlg-ok"><p><strong>Thank you, your payment has been received.</strong> Now choose your course date.</p></div><h3>Choose your date</h3>'
                  : '<div class="tlg-note tlg-ok"><p><strong>Thank you, your payment has been received and your place is secured.</strong></p>' +
-                   "<p>We are finalising the next dates for this course. We will be in touch with you personally very soon to arrange a date that suits you, so there is nothing more you need to do for now.</p>" +
+                   "<p>We will be in contact with you within the next 24 business hours with the available dates, and to arrange the one that suits you. There is nothing more you need to do for now.</p>" +
                    "<p>We are looking forward to welcoming you to The Looking Glass Beauty School.</p></div>") +
       (list ? '<form id="tlg-book">' + list + '<button type="submit" class="tlg-btn">Book this date</button></form><p class="tlg-small">Not sure yet? Save this page\'s address and come back: your place on the course is paid for. Dates fill up, so the sooner the better.</p>'
-            : '<p class="tlg-small">Save this page\'s address or bookmark it: it is your booking, and new dates will show here as they are added.</p>') + others;
+            : '<p class="tlg-small">Save this page\'s address or bookmark it: it is your booking, and your course date will show here once it is arranged.</p>') + others;
     var form = document.getElementById("tlg-book");
     if (!form) return;
     form.onchange = function () { form.querySelectorAll(".tlg-date").forEach(function (l) { l.classList.toggle("on", l.querySelector("input").checked); }); };
