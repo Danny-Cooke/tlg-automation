@@ -80,8 +80,9 @@ since the 2026-11-01 section below (jobs 19 and 20 still unproven on a real thre
   ends ", no reply sent"; a mid-thread refund still gets the "let me check
   with Jess" line.
 - **Academy:** `academy.tlg-beauty.co.uk` (one c) is up on CloudFront; the
-  double-c spelling exists only as the mailbox accademy@ that the WordPress
-  register-interest form notifies. `terraform/academy/main.tf` has an
+  mailbox is academy@tlg-beauty.co.uk (one c) everywhere from 1 Dec 2026,
+  the WordPress register-interest form included; the old double-c mailbox
+  accademy@ is no longer used. `terraform/academy/main.tf` has an
   uncommitted change (ACM validation timeout 20m to 60m) left from the
   academy work, with the CPD and website files.
 

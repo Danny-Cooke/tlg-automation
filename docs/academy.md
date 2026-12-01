@@ -157,6 +157,17 @@ simple academy page we have ... pick a course and purchase it from there.
 no portal login for anyone"). The pages are three HTML snippets on the main
 WordPress site; this stack supplies only the API and the table behind them.
 
+**Live since 1 Dec 2026.** The user activated the Stripe account and set a
+restricted live key (template "One-off payments" plus Webhook Endpoints
+write) as `TLG_ACADEMY_STRIPE_SECRET_KEY`; the deploy registered the live
+webhook and `/shop/courses` says `payments: live`, so the public page shows
+"Book now". Cards, Apple Pay, Google Pay and Klarna are on in Stripe. Sender
+and contact address are both `academy@tlg-beauty.co.uk` (one c; verified in
+SES the same day; production access requested, pending). When no date is
+open after buying, the learner is told the school will be in touch and the
+school's notice says so (user, 30 Nov). Not yet done: a real paid order end
+to end, and the refund/date-change terms (`shop_terms` is empty).
+
 | Page on tlg-beauty.co.uk | Snippet in `website/academy/` | Who |
 |---|---|---|
 | `/academy/` (page 595, Elementor HTML widget) | `courses-section.html` | anyone: course cards; a course on sale shows its price and "Book this course" |
