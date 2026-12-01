@@ -165,7 +165,15 @@ webhook and `/shop/courses` says `payments: live`, so the public page shows
 and contact address are both `academy@tlg-beauty.co.uk` (one c; verified in
 SES the same day; production access requested, pending). When no date is
 open after buying, the learner is told the school will be in touch and the
-school's notice says so (user, 30 Nov). Not yet done: a real paid order end
+school's notice says so (user, 30 Nov). From 1 Dec buyers pick nothing at
+all (user: "just click buy and straight through to payment", "Jess can
+handle that"): the card's button goes straight to Stripe with no dates
+list and no entry-requirements tick, the note says the school will be in
+contact within 24 business hours, and `SELF_BOOKING = False` in `shop.py`
+keeps the open dates off the buyer's booking page; Jess puts each buyer on
+a date from the course-dates page. The MailPoet "Subscribe" fixed-bar form
+(the newsletter popup on every page) was switched off the same day in
+MailPoet > Forms, "for now" (user). Not yet done: a real paid order end
 to end, and the refund/date-change terms (`shop_terms` is empty).
 
 | Page on tlg-beauty.co.uk | Snippet in `website/academy/` | Who |
