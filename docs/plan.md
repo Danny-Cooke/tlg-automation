@@ -678,7 +678,17 @@ prompt; nothing written outside live mode. The desk's own defaults are
 kept for the rest of the form, so a client the bot adds is opted in to
 marketing like a walk-in. Not yet: a dry run on the live Page.
 
-### 14. Confirmation chaser: unconfirmed appointments 48 hours out get a text (BUILT 2026-10-24, texts off until the SMS sandbox is left; bot stack)
+### 14. Confirmation chaser: unconfirmed appointments 72 hours out get one text (BUILT 2026-10-24; reshaped and switched on 2026-12-02, not yet committed or deployed; bot stack)
+
+**Changed 2026-12-02 (see `docs/decisions.md` of that date); the rest of
+this section is the 48-hour design it replaces.** Runs at 09:00 and 17:00
+London (`chaser_schedule`), nudges an unconfirmed appointment once when it
+comes within 72 hours, with the user's fixed wording, from the sender ID
+TLG-BEAUTY (`chaser_sender_id`, requested in the account the same day).
+Texts only between 09:00 and 17:15. `chaser_send_texts` now defaults to
+true: the SMS sandbox was left (checked 2026-12-02), so the first deploy
+after the commit starts real texts. Not yet proved: a real text arriving
+with TLG-BEAUTY as the sender.
 
 The user's ask: "we have an issue with customers not confirming their
 appointments. I want another Lambda that looks at all appointments when

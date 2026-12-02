@@ -1,4 +1,4 @@
-"""The confirmation chaser (plan job 14, 2026-10-24)."""
+"""The confirmation chaser (plan job 14, 2026-10-24; 72 hours, twice a day, one nudge, 2026-12-02)."""
 import datetime as dt
 import zoneinfo
 
@@ -10,7 +10,7 @@ from clients.store import ClientStore
 
 SESSION = fresha_session.Session(cookie="SECRET", expires_at=None)
 LONDON = zoneinfo.ZoneInfo("Europe/London")
-NOW = dt.datetime(2026, 10, 28, 6, 0, tzinfo=LONDON)  # chases Friday 30th
+NOW = dt.datetime(2026, 10, 27, 17, 0, tzinfo=LONDON)  # the 17:00 run: due is anything starting up to Friday 30th 17:00
 
 
 class Table:
@@ -78,26 +78,55 @@ def clean_env(monkeypatch):
 def test_dry_run_lists_who_would_be_chased_and_sends_nothing():
     table, f, sms = Table(ROWS), Fresha(), Sms()
     out = chaser.run(f, ClientStore(table), sms=sms, now=NOW, dry_run=True)
-    assert out["date"] == "2026-10-30" and out["candidates"] == 4  # Amy a1, Rory b1, River c1, Danny e1 (Clara confirmed, Gone not in Fresha)
+    assert out["date"] == "starting by Fri 30 Oct at 5pm" and out["candidates"] == 4  # Amy a1, Rory b1, River c1, Danny e1 (Clara confirmed, Gone not in Fresha)
     assert out["would_chase"] == 2 and out["no_mobile"] == 1 and out["already_chased"] == 1 and out["chased"] == 0
     assert sms.sent == [] and sorted(f.viewed) == ["a1", "b1"] and all("chased" not in r or r["client_id"] == "5" for r in table.rows.values())
     assert any(l.startswith("  would text: Amy Pond: Gel polish Fri 30 Oct at 2pm") for l in out["lines"])
     assert any(l.startswith("  no mobile, ring them: River Song") for l in out["lines"])
 
 
-def test_live_run_texts_in_jesss_voice_once_per_appointment_and_skips_the_newly_confirmed():
-    table, f, sms = Table(ROWS), Fresha(live={"b1": "CONFIRMED"}), Sms()
-    out = chaser.run(f, ClientStore(table), sms=sms, now=NOW, dry_run=False, sender_id="TLGWATCH")
+def test_live_run_texts_once_per_appointment_and_skips_the_newly_confirmed():
+    table, f, sms = Table(ROWS), Fresha(live={"b1": "CONFIRMED", "a2": "CONFIRMED"}), Sms()  # a2 is Amy's other one, a day later
+    out = chaser.run(f, ClientStore(table), sms=sms, now=NOW, dry_run=False, sender_id="TLG-BEAUTY")
     assert out["chased"] == 1 and out["confirmed_meanwhile"] == 1 and out["failed"] == 0
     assert len(sms.sent) == 1 and sms.sent[0]["DestinationPhoneNumber"] == "+447700900001"
-    assert sms.sent[0]["MessageType"] == "TRANSACTIONAL" and sms.sent[0]["OriginationIdentity"] == "TLGWATCH"
-    assert sms.sent[0]["MessageBody"] == ("Hi Amy, still ok for Gel polish with Jess on Fri 30 Oct at 2pm? Please tap Confirm in the email "
-                                          "Fresha sent you, titled 'Please confirm your appointment'. Need to change it? Just message us x")
+    assert sms.sent[0]["MessageType"] == "TRANSACTIONAL" and sms.sent[0]["OriginationIdentity"] == "TLG-BEAUTY"
+    assert sms.sent[0]["MessageBody"] == ("Hi, just a gentle reminder that your appointment with us is in 3 days time and you haven't "
+                                          "confirmed your appointment with us yet in Fresha - TLG Beauty")
+    assert len(sms.sent[0]["MessageBody"]) <= 160 and sms.sent[0]["MessageBody"].isascii()  # one SMS
     assert table.rows["1"]["chased"] == [{"appointment_id": "a1", "at": int(NOW.timestamp())}]
     assert f.reminded == []
-    # Run again the same morning: nothing more goes out.
-    again = chaser.run(f, ClientStore(table), sms=sms, now=NOW, dry_run=False)
-    assert again["chased"] == 0 and again["already_chased"] == 2 and len(sms.sent) == 1
+    # The next run (09:00 the day after) and the one after: nobody is nudged twice.
+    for later in (NOW + dt.timedelta(hours=16), NOW + dt.timedelta(hours=24)):
+        again = chaser.run(f, ClientStore(table), sms=sms, now=later, dry_run=False)
+        assert again["chased"] == 0 and len(sms.sent) == 1
+
+
+def test_window_is_72_hours_ahead_and_never_tomorrow():
+    rows = [{"client_id": "1", "name": "Amy Pond", "first_name": "Amy", "mobile": "+447700900001", "upcoming": [
+        appt("soon", "2026-10-28T10:00:00"),   # booked late, 17 hours away: not "in 3 days"
+        appt("edge", "2026-10-30T17:00:00"),   # exactly 72 hours
+        appt("later", "2026-10-30T17:15:00"),  # 72 hours 15 minutes: tomorrow morning's run
+    ]}]
+    out = chaser.run(Fresha(), ClientStore(Table(rows)), sms=Sms(), now=NOW, dry_run=True)
+    assert out["candidates"] == 1 and any("5pm" in l for l in out["lines"])
+    morning = chaser.run(Fresha(), ClientStore(Table(rows)), sms=Sms(), now=NOW + dt.timedelta(hours=16), dry_run=True)
+    assert morning["candidates"] == 2  # edge (not texted: dry run) and later
+
+
+def test_two_appointments_for_one_person_are_one_text():
+    rows = [{"client_id": "1", "name": "Amy Pond", "first_name": "Amy", "mobile": "+447700900001",
+             "upcoming": [appt("a1", "2026-10-30T10:00:00"), appt("a2", "2026-10-30T14:00:00", service="Toner")]}]
+    table, sms = Table(rows), Sms()
+    out = chaser.run(Fresha(), ClientStore(table), sms=sms, now=NOW, dry_run=False)
+    assert out["chased"] == 2 and len(sms.sent) == 1
+    assert [c["appointment_id"] for c in table.rows["1"]["chased"]] == ["a1", "a2"]
+
+
+def test_texts_only_go_between_nine_and_five():
+    at = lambda h, m=0: dt.datetime(2026, 10, 27, h, m, tzinfo=LONDON)  # noqa: E731
+    assert chaser.sending_hours(at(9)) and chaser.sending_hours(at(17, 5)) and chaser.sending_hours(at(12))
+    assert not chaser.sending_hours(at(8, 59)) and not chaser.sending_hours(at(17, 30)) and not chaser.sending_hours(at(6))
 
 
 def test_fresha_reminder_is_pressed_when_asked_and_a_failed_text_is_not_marked():
@@ -121,6 +150,7 @@ def test_handler_keeps_texts_off_until_told_and_emails_the_report(monkeypatch):
     monkeypatch.setenv("FRESHA_SESSION_PARAM", "/x")
     monkeypatch.setenv("OPS_TOPIC_ARN", "arn:topic")
     monkeypatch.setenv("CHASER_SEND_TEXTS", "false")
+    monkeypatch.setattr(chaser, "sending_hours", lambda now: True)
     monkeypatch.setattr(fresha_session, "get", lambda **kw: SESSION)
     monkeypatch.setattr(chaser, "ClientStore", lambda: ClientStore(Table(ROWS)))
     monkeypatch.setattr(fresha, "Fresha", lambda session: Fresha())
@@ -134,6 +164,11 @@ def test_handler_keeps_texts_off_until_told_and_emails_the_report(monkeypatch):
     monkeypatch.setattr(chaser, "_sms", lambda: Sms())
     out = chaser.lambda_handler({"date": "2026-10-30"})
     assert out["dry_run"] is False and out["chased"] == 2 and sent[-1]["Subject"].startswith("[TLG] Confirmation chaser: 2 of 4")
+
+    # Switched on, but run by hand in the evening: nothing goes out.
+    monkeypatch.setattr(chaser, "sending_hours", lambda now: False)
+    out = chaser.lambda_handler({"date": "2026-10-30"})
+    assert out["dry_run"] is True and out["chased"] == 0 and "Outside 09:00 to 17:15" in sent[-1]["Message"]
 
 
 def test_handler_without_a_session_tells_ops(monkeypatch):

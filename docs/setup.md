@@ -381,11 +381,18 @@ The team's one habit that keeps the mirror right: when a patch test is
 done, log it on the client's profile in Fresha (Records, Patch tests).
 The next sync copies it into the row and our `patch_tested` column.
 
-The same stack deploys `tlg-prod-confirm-chaser` (plan job 14), daily at
-06:00 London. It texts clients whose appointment the day after tomorrow
-is still unconfirmed, pointing them at Fresha's confirmation email. Texts
-are off until the SMS account is out of the sandbox: set the Terraform
-variable `chaser_send_texts = true` then. To see who it would chase:
+The same stack deploys `tlg-prod-confirm-chaser` (plan job 14), at 09:00
+and 17:00 London. It texts a client once when their appointment comes
+within 72 hours and is still unconfirmed in Fresha. The texts come from
+the sender ID `TLG-BEAUTY` (`chaser_sender_id`), requested once in the
+account:
+
+```bash
+aws pinpoint-sms-voice-v2 request-sender-id --region eu-west-2 --sender-id TLG-BEAUTY --iso-country-code GB --message-types TRANSACTIONAL
+```
+
+`chaser_send_texts = false` turns every run into a dry run; a run outside
+09:00 to 17:15 is one anyway. To see who it would chase:
 
 ```bash
 aws lambda invoke --function-name tlg-prod-confirm-chaser --payload '{"dry_run": true}'   --cli-binary-format raw-in-base64-out /dev/stdout

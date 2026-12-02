@@ -292,10 +292,10 @@ resource "aws_cloudwatch_metric_alarm" "unsubscribe_errors" {
 }
 
 # ---------------------------------------------------------------------------
-# Confirmation chaser (plan job 14): the morning after the mirror, text
-# anyone whose appointment the day after tomorrow is still unconfirmed,
-# pointing them at Fresha's confirmation email. Texts stay off
-# (var.chaser_send_texts) until the SMS account is out of the sandbox.
+# Confirmation chaser (plan job 14): at 09:00 and 17:00, text anyone whose
+# appointment has come within 72 hours and is still unconfirmed. One nudge
+# per appointment, from the sender ID var.chaser_sender_id.
+# var.chaser_send_texts = false makes every run a dry run.
 # ---------------------------------------------------------------------------
 
 resource "aws_iam_role" "chaser" {
@@ -339,7 +339,7 @@ data "aws_iam_policy_document" "chaser" {
   statement {
     sid       = "Text"
     actions   = ["sms-voice:SendTextMessage"]
-    resources = ["arn:aws:sms-voice:${var.aws_region}:${data.aws_caller_identity.current.account_id}:sender-id/${var.sms_sender_id}/${var.sms_sender_country}"]
+    resources = ["arn:aws:sms-voice:${var.aws_region}:${data.aws_caller_identity.current.account_id}:sender-id/${var.chaser_sender_id}/${var.sms_sender_country}"]
   }
 }
 
@@ -356,7 +356,7 @@ resource "aws_cloudwatch_log_group" "chaser" {
 
 resource "aws_lambda_function" "chaser" {
   function_name    = "${local.name}-confirm-chaser"
-  description      = "Texts clients whose appointment the day after tomorrow is still unconfirmed, pointing them at Fresha's confirmation email"
+  description      = "Texts clients, once, when their appointment is 72 hours away and still unconfirmed in Fresha"
   role             = aws_iam_role.chaser.arn
   runtime          = "python3.12"
   handler          = "clients.chaser.lambda_handler"
@@ -371,7 +371,7 @@ resource "aws_lambda_function" "chaser" {
       CLIENTS_TABLE          = aws_dynamodb_table.clients.name
       FRESHA_SESSION_PARAM   = local.fresha_session_param
       OPS_TOPIC_ARN          = local.ops_topic_arn
-      SMS_SENDER_ID          = var.sms_sender_id
+      SMS_SENDER_ID          = var.chaser_sender_id
       CHASER_SEND_TEXTS      = tostring(var.chaser_send_texts)
       CHASER_FRESHA_REMINDER = tostring(var.chaser_fresha_reminder)
       CHASER_EMAIL_SUBJECT   = var.chaser_email_subject
@@ -406,7 +406,7 @@ resource "aws_iam_role_policy" "chaser_scheduler" {
 
 resource "aws_scheduler_schedule" "chaser" {
   name                         = "${local.name}-confirm-chaser"
-  description                  = "Confirmation chaser, daily after the client mirror"
+  description                  = "Confirmation chaser, 09:00 and 17:00"
   schedule_expression          = var.chaser_schedule
   schedule_expression_timezone = var.chaser_timezone
 

@@ -181,9 +181,9 @@ variable "patch_test_lead_hours" {
 }
 
 variable "chaser_schedule" {
-  description = "When the confirmation chaser runs (plan job 14), after the client mirror. EventBridge cron, in chaser_timezone."
+  description = "When the confirmation chaser runs (plan job 14): 09:00 and 17:00, the two ends of the hours a text may go. EventBridge cron, in chaser_timezone."
   type        = string
-  default     = "cron(0 6 * * ? *)"
+  default     = "cron(0 9,17 * * ? *)"
 }
 
 variable "chaser_timezone" {
@@ -192,9 +192,9 @@ variable "chaser_timezone" {
 }
 
 variable "chaser_send_texts" {
-  description = "false: the chaser only lists who it would text (the SMS account is still in the sandbox). true: it texts them."
+  description = "false: the chaser only lists who it would text. true: it texts them (the SMS account left the sandbox; switched on 2026-12-02)."
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "chaser_fresha_reminder" {
@@ -207,6 +207,12 @@ variable "chaser_email_subject" {
   description = "The subject of the Fresha email the chase text tells the client to look for."
   type        = string
   default     = "Please confirm your appointment"
+}
+
+variable "chaser_sender_id" {
+  description = "End User Messaging sender ID the confirmation chaser's texts come from: the name the client sees. Must be requested in the account first (docs/setup.md)."
+  type        = string
+  default     = "TLG-BEAUTY"
 }
 
 variable "sms_sender_id" {
