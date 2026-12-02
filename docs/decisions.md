@@ -1068,3 +1068,45 @@ something else gets no reply either; the other part is in the reason.
 `CARMEN_PHONE` / `CARMEN_WHATSAPP` is now unused but still wired through
 the deploy workflow and Terraform. The bot diagram
 (`scripts/make_bot_drawio.py`) still shows the old tattoo card.
+
+## 2026-12-02: the confirmation chaser is one fixed text at 72 hours, sent only between 9 and 5
+
+The 2026-10-24 chaser (48 hours, 06:00, Jess's voice, pointing at
+Fresha's email) never sent a text: it ran as a dry run until the SMS
+sandbox was left. The user's new ruling replaces it before it went live:
+"when an appointment is 72 hours away and the appointment has not been
+confirmed by card in fresha, we want that client to get an SMS saying
+'Hi, just a gentle reminder that your appointment with us is in 3 days
+time and you haven't confirmed your appointment with us yet in fresha -
+TLG Beauty' and have the sender as tlg-beauty", then "texts should only
+be sent between 9am - 5pm" and "do it at 9am and 5 PM but only send a
+person 1 text ... dont resend at 5pm. and dont send the next day either.
+we only nudge people once".
+
+So `tlg-prod-confirm-chaser` runs at 09:00 and 17:00 London. Each run
+takes the unconfirmed appointments starting in the next 72 hours but not
+the next 48 (one booked for tomorrow is not told "in 3 days"), re-reads
+each in Fresha, and sends the fixed text (152 characters, one SMS, no
+name or service) from the sender ID TLG-BEAUTY. An appointment is nudged
+once, ever (`chased` on the client row); a client with two appointments
+due in the same run gets one text for both. A 9am appointment is texted
+at 09:00 three days before; an 8pm one at 09:00 the morning after it
+came inside 72 hours, about 59 hours ahead. Any run outside 09:00 to
+17:15, a hand-run one included, is a dry run. The Fresha watch keeps the
+sender TLGWATCH. Not nudged: an appointment made less than 48 hours
+ahead, and a client with no mobile (listed in the ops email to ring).
+
+## 2026-12-02: the academy page asks who the student is before payment
+
+The user: "on the Academy purchase page we actually need details of the
+student? name, email, phone number so we can get in touch with them."
+Stripe's payment page only knows who paid (a parent, an employer, a
+Klarna account). The buy panel on `/academy/` now asks for the student's
+full name, email and mobile, all required; they travel in the Checkout
+session's metadata and become the order's name, email and phone. When
+whoever paid is someone else, their details are kept on the order as
+`payer`, shown as "paid for by" in the school's emails and on the
+course-dates page, and they are copied on the learner's emails. A
+checkout request with no student (a cached copy of the old page) still
+works and falls back to Stripe's details, so the API and the page can be
+published in either order.
