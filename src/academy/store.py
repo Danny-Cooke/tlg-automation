@@ -188,7 +188,7 @@ class ShopStore:
 
     def create_order(self, token: str, *, course_id: str, email: str, name: str, phone: str, amount: int, currency: str,
                      checkout_id: str, payment_intent: str, livemode: bool, siblings: list[str] | None = None,
-                     bundle_title: str = "") -> tuple[dict, bool]:
+                     bundle_title: str = "", payer: dict | None = None) -> tuple[dict, bool]:
         """(order, created). Stripe delivers an event more than once and the
         learner's browser may get here first: only the first write counts."""
         now = now_iso()
@@ -197,6 +197,8 @@ class ShopStore:
                 "phone": phone, "amount": int(amount), "currency": currency, "checkout_id": checkout_id,
                 "payment_intent": payment_intent, "livemode": bool(livemode), "status": "paid", "created_at": now,
                 "GSI1PK": "ORDER", "GSI1SK": now}
+        if payer:  # who paid, when that is not the student (name, email, phone above are the student's)
+            item["payer"] = {k: str(payer.get(k) or "") for k in ("name", "email", "phone")}
         if siblings:  # bought with another course in one payment: the other orders' tokens
             item["siblings"], item["bundle_title"] = list(siblings), bundle_title
         try:

@@ -107,11 +107,13 @@ def request(method: str, path: str, data: dict | None = None, *, key: str | None
 
 
 def create_checkout(*, course_id: str, title: str, amount_pence: int, token: str, success_url: str, cancel_url: str,
-                    terms: str = "", places: int = 1, **kw) -> dict:
+                    terms: str = "", places: int = 1, student: dict | None = None, **kw) -> dict:
     """One course, one place, paid in full. No payment_method_types: Stripe
     shows whatever is switched on in the dashboard for this buyer and amount,
     which is where Klarna comes from."""
     meta = {"course_id": course_id, "token": token, "source": "tlg-academy"}
+    if student:  # who is coming on the course, asked on our page: the payer on Stripe's page may be someone else
+        meta.update({f"student_{k}": str(student.get(k, ""))[:200] for k in ("name", "email", "phone")})
     data = {
         "mode": "payment",
         "success_url": success_url,
@@ -128,6 +130,8 @@ def create_checkout(*, course_id: str, title: str, amount_pence: int, token: str
         "metadata": meta,
         "payment_intent_data": {"metadata": meta, "description": title},
     }
+    if student and student.get("email"):
+        data["customer_email"] = student["email"]  # prefilled on the payment page; a different payer can use their own wallet or Klarna account
     if terms:
         data["custom_text"] = {"submit": {"message": terms[:1100]}}
     return request("POST", "/checkout/sessions", data, **kw)

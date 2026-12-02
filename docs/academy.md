@@ -178,7 +178,7 @@ to end, and the refund/date-change terms (`shop_terms` is empty).
 
 | Page on tlg-beauty.co.uk | Snippet in `website/academy/` | Who |
 |---|---|---|
-| `/academy/` (page 595, Elementor HTML widget) | `courses-section.html` | anyone: course cards; a course on sale shows its price and "Book this course" |
+| `/academy/` (page 595, Elementor HTML widget) | `courses-section.html` | anyone: course cards; a course on sale shows its price and "Book this course", which asks for the student's name, email and mobile before Stripe (2026-12-02; not on the live page until the snippet is republished) |
 | `/academy/booking/?order=<token>` (new page) | `pages/booking.html` | the buyer, from Stripe or their email: choose a date, see the booking |
 | `/academy/course-dates/#key=<key>` (new page, in no menu, noindex) | `pages/course-dates.html` | the owners: the calendar |
 

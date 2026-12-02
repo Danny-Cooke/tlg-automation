@@ -17,7 +17,7 @@ def _ses():
     return boto3.client("sesv2")
 
 
-def send(to: str, subject: str, body: str, *, ses=None) -> bool:
+def send(to: str, subject: str, body: str, *, cc: str = "", ses=None) -> bool:
     sender = os.environ.get("SENDER_EMAIL", "").strip()
     if not sender or not to:
         log.info("EMAIL not sent (no sender or no recipient): %s", subject)
@@ -25,7 +25,7 @@ def send(to: str, subject: str, body: str, *, ses=None) -> bool:
     try:
         (ses or _ses()).send_email(
             FromEmailAddress=f"The Looking Glass Beauty School <{sender}>",
-            Destination={"ToAddresses": [to]},
+            Destination={"ToAddresses": [to], **({"CcAddresses": [cc]} if cc and cc.lower() != to.lower() else {})},
             ReplyToAddresses=[os.environ.get("CONTACT_EMAIL", "").strip() or sender],
             Content={"Simple": {"Subject": {"Data": subject[:200]}, "Body": {"Text": {"Data": body}}}},
         )

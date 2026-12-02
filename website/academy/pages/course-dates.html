@@ -50,8 +50,10 @@
   }
   function act(body) { return call("POST", body).then(function (j) { d = j; draw(); }).catch(function (e) { alert(e.message); }); }
   function title(cid) { var c = d.courses.filter(function (x) { return x.id === cid; })[0]; return c ? c.title : cid; }
+  // Name, email and phone are the student's. When someone else paid, they are shown too.
+  function paidBy(o) { var p = o.payer || {}; return p.name || p.email ? " · paid for by " + esc([p.name, p.email, p.phone].filter(Boolean).join(", ")) : ""; }
   function person(o, canMove) {
-    return "<li>" + esc(o.name || "No name") + ' · <a href="mailto:' + esc(o.email) + '">' + esc(o.email) + "</a>" + (o.phone ? " · " + esc(o.phone) : "") + " · " + esc(money(o.amount)) +
+    return "<li>" + esc(o.name || "No name") + ' · <a href="mailto:' + esc(o.email) + '">' + esc(o.email) + "</a>" + (o.phone ? " · " + esc(o.phone) : "") + paidBy(o) + " · " + esc(money(o.amount)) +
       (o.test ? ' <span class="tlg-tag test">test</span>' : "") + (o.bundle_title ? ' <span class="tlg-small">(booked with another course)</span>' : "") +
       (canMove ? ' <button type="button" class="tlg-btn" data-act="release" data-token="' + esc(o.token) + '" data-confirm="Take ' + esc(o.name) + ' off this date? Their payment stands and they can choose another date from their own link.">Take off this date</button>' : "") + "</li>";
   }
@@ -71,7 +73,7 @@
     var rows = waiting.map(function (o) {
       var opts = upcoming.filter(function (s) { return s.course_id === o.course_id && s.status === "open" && s.taken < s.capacity; })
         .map(function (s) { return '<option value="' + esc(s.key) + '">' + esc(day(s.date)) + " " + esc(s.start) + "</option>"; }).join("");
-      return "<tr><td>" + esc(o.name) + (o.test ? ' <span class="tlg-tag test">test</span>' : "") + '<br><span class="tlg-small"><a href="mailto:' + esc(o.email) + '">' + esc(o.email) + "</a>" + (o.phone ? " · " + esc(o.phone) : "") + "</span></td><td>" +
+      return "<tr><td>" + esc(o.name) + (o.test ? ' <span class="tlg-tag test">test</span>' : "") + '<br><span class="tlg-small"><a href="mailto:' + esc(o.email) + '">' + esc(o.email) + "</a>" + (o.phone ? " · " + esc(o.phone) : "") + paidBy(o) + "</span></td><td>" +
         esc(title(o.course_id)) + (o.bundle_title ? '<br><span class="tlg-small">' + esc(o.bundle_title) + "</span>" : "") + "</td><td>" + esc(money(o.amount)) + '<br><span class="tlg-small">' + esc(short(o.paid_at)) + "</span></td><td>" +
         (opts ? '<select aria-label="Date for ' + esc(o.name) + '" data-pick="' + esc(o.token) + '">' + opts + '</select> <button type="button" class="tlg-btn" data-act="book" data-token="' + esc(o.token) + '">Put on this date</button>'
               : '<span class="tlg-small">No open date for this course</span> ') +

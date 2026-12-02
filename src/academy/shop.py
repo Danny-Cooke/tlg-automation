@@ -7,7 +7,7 @@ portal login for anyone"). The buyer's pages sit on the main website's academy
 page; this is the API behind them:
 
   GET  /shop/courses                         every course on sale: price and the open dates with places left
-  POST /shop/courses/{course_id}/checkout    {"confirm": true} -> {"url": Stripe's payment page}
+  POST /shop/courses/{course_id}/checkout    {"confirm": true, "student": {"name", "email", "phone"}} -> {"url": Stripe's payment page}
   GET  /shop/orders/{token}?cs=<checkout id> the order, and the dates it may choose from
   POST /shop/orders/{token}/book             {"session": "<key>"}
   POST /shop/stripe/webhook                  Stripe's signed events
@@ -160,6 +160,39 @@ def public_order(store: ShopStore, order: dict) -> dict:
     return out
 
 
+# ---------------------------------------------------------------- the student
+_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def student_of(raw) -> dict:
+    """The student's name, email and mobile as typed on the course page, tidied; ShopError says what is missing.
+    Asked on our own page (user, 2026-12-02) because Stripe only knows who paid."""
+    raw = raw if isinstance(raw, dict) else {}
+    name = " ".join(str(raw.get("name") or "").split())[:100]
+    email = str(raw.get("email") or "").strip().lower()[:200]
+    phone = re.sub(r"[^\d+]", "", str(raw.get("phone") or ""))[:20]
+    if len(name) < 2:
+        raise ShopError("please enter the student's full name")
+    if not _EMAIL.match(email):
+        raise ShopError("please enter the student's email address")
+    if not 10 <= len(phone.lstrip("+")) <= 15:
+        raise ShopError("please enter the student's mobile number")
+    return {"name": name, "email": email, "phone": phone}
+
+
+def _who(order: dict) -> str:
+    """"Ann Learner (ann@..., 07...)", and who paid when that was someone else: for the school's emails."""
+    line = f"{order.get('name') or 'No name'} ({order.get('email') or 'no email'}, {order.get('phone') or 'no phone given'})"
+    payer = order.get("payer") or {}
+    if payer:
+        line += f"; paid for by {payer.get('name') or 'no name'} ({payer.get('email') or 'no email'}, {payer.get('phone') or 'no phone given'})"
+    return line
+
+
+def _payer_email(order: dict) -> str:
+    return (order.get("payer") or {}).get("email", "")
+
+
 # ---------------------------------------------------------------- paid orders
 def fulfil(store: ShopStore, checkout: dict) -> dict | None:
     """Turn a paid Checkout session into an order (once). None if it is not ours or not paid."""
@@ -170,14 +203,20 @@ def fulfil(store: ShopStore, checkout: dict) -> dict | None:
         return None
     if checkout.get("payment_status") != "paid":
         return None
-    who = checkout.get("customer_details") or {}
+    paid_by = {k: (checkout.get("customer_details") or {}).get(k) or "" for k in ("name", "email", "phone")}
+    paid_by["email"] = paid_by["email"].strip().lower()
+    student = {k: meta.get(f"student_{k}") or "" for k in ("name", "email", "phone")}
+    # The order is in the student's name. With no student details (a page from before 2026-12-02) it is the payer's, as it was.
+    who = student if student["email"] else paid_by
+    other = student["email"] and (paid_by["email"] != student["email"] or
+                                  (paid_by["name"] and paid_by["name"].strip().lower() != student["name"].lower()))
     total = int(checkout.get("amount_total") or 0)
     # One order for whatever was bought. A combined course is one order under the bundle's own id.
     first, created = store.create_order(
         token, course_id=bought["id"], email=who.get("email") or "", name=who.get("name") or "", phone=who.get("phone") or "",
         amount=total, currency=checkout.get("currency") or "gbp", checkout_id=checkout.get("id", ""),
         payment_intent=str(checkout.get("payment_intent") or ""), livemode=bool(checkout.get("livemode")),
-        siblings=[], bundle_title="")
+        siblings=[], bundle_title="", payer=paid_by if other else None)
     if created:
         title = bought["title"]
         # No date to choose is normal (user 2026-11-30): the school gets in touch and arranges one.
@@ -191,9 +230,10 @@ def fulfil(store: ShopStore, checkout: dict) -> dict | None:
         mailer.send(first["email"], f"Your booking: {title}", "\n".join([
             f"Hi {first['name'].split(' ')[0] if first['name'] else 'there'},", "",
             f"Thank you for booking with The Looking Glass Beauty School: {title}. We have received your payment of {money(total)}.", "",
-            *next_step, "", "The Looking Glass Beauty School", "4a Roushill, Shrewsbury SY1 1PQ"]))
+            *next_step, "", "The Looking Glass Beauty School", "4a Roushill, Shrewsbury SY1 1PQ"]),
+            cc=_payer_email(first))
         mailer.school(f"Course sold: {title}", "\n".join([
-            f"{first['name']} ({first['email']}, {first['phone'] or 'no phone given'}) has paid {money(total)} for: {title}.",
+            f"Student: {_who(first)}.", f"Paid {money(total)} for: {title}.",
             "They have not chosen a date yet. They are on your course dates page under 'Paid, no date chosen yet'." if dates else
             "PLEASE CONTACT THEM WITH THE AVAILABLE DATES. They have been told you will be in contact within 24 business hours. "
             "Once agreed, put them on the date with 'Put on this date'. "
@@ -215,9 +255,9 @@ def _book(store: ShopStore, token: str, key: str, by: str = "") -> dict:
         f"You are booked on the {title}.", "", f"When: {when}", "Where: The Looking Glass Beauty School, 4a Roushill, Shrewsbury SY1 1PQ",
         *( [f"Note: {session['note']}"] if session.get("note") else [] ), "",
         "Your booking, any time:", booking_url(token), "",
-        "To change your date, reply to this email.", "", "The Looking Glass Beauty School"]))
+        "To change your date, reply to this email.", "", "The Looking Glass Beauty School"]), cc=_payer_email(order))
     mailer.school(f"Course date booked: {title}, {session.get('date')}", "\n".join([
-        f"{order.get('name')} ({order.get('email')}, {order.get('phone') or 'no phone given'}) is booked on the {title}, {when}.",
+        f"Student: {_who(order)}.", f"Booked on the {title}, {when}.",
         f"Places taken: {session.get('taken')} of {session.get('capacity')}."]))
     return order
 
@@ -272,11 +312,16 @@ def handle(event: dict, store: ShopStore | None = None) -> dict:
             body = json.loads(event.get("body") or "{}")
             if body.get("confirm") is not True:
                 return _json(400, {"error": "please confirm that you meet the entry requirements"})
+            # The course page asks who the student is. A copy of the page from before it did sends none: Stripe's details stand in.
+            try:
+                student = student_of(body["student"]) if "student" in body else None
+            except ShopError as exc:
+                return _json(400, {"error": str(exc)})
             token = pysecrets.token_urlsafe(24)
             checkout = stripe_api.create_checkout(
                 course_id=cid, title=buying["title"], amount_pence=buying["price_pence"], token=token, places=len(buying["courses"]),
                 success_url=f"{booking_url(token)}&cs={{CHECKOUT_SESSION_ID}}",
-                cancel_url=courses_url(), terms=content.shop_terms())
+                cancel_url=courses_url(), terms=content.shop_terms(), student=student)
             return _json(200, {"url": checkout["url"]})
 
         token = params.get("token", "")
@@ -344,7 +389,8 @@ def admin_view(store: ShopStore) -> dict:
     def person(o: dict) -> dict:
         return {"token": o["token"], "name": o.get("name", ""), "email": o.get("email", ""), "phone": o.get("phone", ""),
                 "course_id": o["course_id"], "amount": int(o["amount"]), "status": o["status"], "paid_at": o["created_at"],
-                "session_key": o.get("session_key", ""), "test": not o.get("livemode", False), "bundle_title": o.get("bundle_title", "")}
+                "session_key": o.get("session_key", ""), "test": not o.get("livemode", False), "bundle_title": o.get("bundle_title", ""),
+                "payer": {k: str(v) for k, v in (o.get("payer") or {}).items()}}
 
     sessions = [{"key": s["SK"], "course_id": s["course_id"], "date": s["date"], "start": s["start"], "end": s["end"],
                  "capacity": int(s["capacity"]), "taken": int(s["taken"]), "status": s["status"], "note": s.get("note", ""),

@@ -42,7 +42,7 @@ def world(monkeypatch):
             AttributeDefinitions=[{"AttributeName": n, "AttributeType": "S"} for n in ("PK", "SK", "GSI1PK", "GSI1SK")],
             GlobalSecondaryIndexes=[{"IndexName": "GSI1", "KeySchema": [{"AttributeName": "GSI1PK", "KeyType": "HASH"}, {"AttributeName": "GSI1SK", "KeyType": "RANGE"}], "Projection": {"ProjectionType": "ALL"}}],
         )
-        w = {"store": Store(table), "shop": ShopStore(table), "checkouts": {}, "emails": []}
+        w = {"store": Store(table), "shop": ShopStore(table), "checkouts": {}, "emails": [], "cc": []}
         # The test's own price list, whatever courses.json says today: acrylic £350 and gel polish £300 on sale,
         # the two together £600; e-file priced but not on sale, so its combination with builder gel is not either.
         for cid, shop_block in {"acrylic": {"on_sale": True, "price_pence": 35000, "places": 4}, "gel-polish": {"on_sale": True, "price_pence": 30000, "places": 4},
@@ -62,14 +62,15 @@ def world(monkeypatch):
         def create_checkout(**kw):
             cs = {"id": f"cs_test_{len(w['checkouts']) + 1}", "url": "https://checkout.stripe.com/c/pay/x", "client_reference_id": kw["token"],
                   "payment_status": "unpaid", "amount_total": kw["amount_pence"], "currency": "gbp", "livemode": False, "payment_intent": "pi_1",
-                  "metadata": {"course_id": kw["course_id"], "token": kw["token"], "source": "tlg-academy"},
+                  "metadata": {"course_id": kw["course_id"], "token": kw["token"], "source": "tlg-academy",
+                               **{f"student_{k}": v for k, v in (kw.get("student") or {}).items()}},
                   "customer_details": {"email": "Ann@Example.com", "name": "Ann Learner", "phone": "+447700900123"}, "_kw": kw}
             w["checkouts"][cs["id"]] = cs
             return cs
 
         monkeypatch.setattr(stripe_api, "create_checkout", create_checkout)
         monkeypatch.setattr(stripe_api, "get_checkout", lambda cid: w["checkouts"][cid])
-        monkeypatch.setattr(mailer, "send", lambda to, subject, body, **kw: w["emails"].append((to, subject, body)) or True)
+        monkeypatch.setattr(mailer, "send", lambda to, subject, body, **kw: (w["emails"].append((to, subject, body)), w["cc"].append(kw.get("cc", ""))) and True)
         monkeypatch.setattr(mailer, "school", lambda subject, body, **kw: w["emails"].append(("school", subject, body)) or True)
         yield w
 
@@ -90,9 +91,10 @@ def add_date(w, date="2027-02-01", start="09:00", end="18:00", **extra):
     return call(w, "POST /shop/admin", body={"action": "add_date", "course_id": COURSE, "date": date, "start": start, "end": end, **extra}, **ADMIN)
 
 
-def buy(w, pay=True, what=COURSE):
+def buy(w, pay=True, what=COURSE, student=None):
     """Through checkout; returns (token, checkout id)."""
-    code, body = call(w, "POST /shop/courses/{course_id}/checkout", params={"course_id": what}, body={"confirm": True})
+    code, body = call(w, "POST /shop/courses/{course_id}/checkout", params={"course_id": what},
+                      body={"confirm": True, **({"student": student} if student else {})})
     assert code == 200 and body["url"].startswith("https://checkout.stripe.com/")
     cs = list(w["checkouts"].values())[-1]
     if pay:
@@ -137,6 +139,38 @@ def test_checkout_needs_the_entry_requirements_ticked_and_charges_the_course_pri
     # Not paid: no order, whatever the browser says.
     assert call(w, "GET /shop/orders/{token}", params={"token": token}, query={"cs": cs})[0] == 404
     assert w["shop"].orders() == [] and w["emails"] == []
+
+
+def test_the_student_is_asked_for_on_the_course_page_and_is_who_the_school_hears_about(world):
+    w = world
+    add_date(w)
+    post = lambda student: call(w, "POST /shop/courses/{course_id}/checkout", params={"course_id": COURSE}, body={"confirm": True, "student": student})  # noqa: E731
+    assert post({})[1]["error"] == "please enter the student's full name"
+    assert post({"name": "Beth Student", "email": "beth@", "phone": "07700 900456"})[1]["error"] == "please enter the student's email address"
+    code, body = post({"name": "Beth Student", "email": "beth@example.com", "phone": "0770"})
+    assert code == 400 and body["error"] == "please enter the student's mobile number" and w["checkouts"] == {}
+    # Mum (Ann, on Stripe's page) pays for Beth.
+    token, cs = buy(w, student={"name": " Beth  Student ", "email": "Beth@Example.com", "phone": "07700 900456"})
+    assert w["checkouts"][cs]["_kw"]["student"] == {"name": "Beth Student", "email": "beth@example.com", "phone": "07700900456"}
+    code, order = call(w, "GET /shop/orders/{token}", params={"token": token}, query={"cs": cs})
+    assert code == 200 and order["name"] == "Beth Student" and order["email"] == "beth@example.com"
+    learner, school = w["emails"]
+    assert learner[0] == "beth@example.com" and w["cc"] == ["ann@example.com"]
+    assert "Student: Beth Student (beth@example.com, 07700900456); paid for by Ann Learner (ann@example.com, +447700900123)." in school[2]
+    code, admin = call(w, "GET /shop/admin", headers={"x-admin-key": ADMIN_KEY})
+    sold = admin["orders"][0]
+    assert sold["name"] == "Beth Student" and sold["phone"] == "07700900456" and sold["payer"]["name"] == "Ann Learner"
+    # Booking a date tells the school the same, and copies in whoever paid.
+    key = admin["sessions"][0]["key"]
+    assert call(w, "POST /shop/orders/{token}/book", params={"token": token}, body={"session": key})[0] == 200
+    assert w["emails"][-1][2].startswith("Student: Beth Student (beth@example.com, 07700900456); paid for by Ann Learner") and w["cc"][-1] == "ann@example.com"
+
+
+def test_a_student_who_pays_for_herself_is_not_listed_twice(world):
+    w = world
+    token, cs = buy(w, student={"name": "Ann Learner", "email": "ann@example.com", "phone": "07700 900123"})
+    call(w, "GET /shop/orders/{token}", params={"token": token}, query={"cs": cs})
+    assert "paid for by" not in w["emails"][1][2] and w["cc"] == [""] and "payer" not in w["shop"].get_order(token)
 
 
 def test_paid_order_arrives_by_the_browser_or_the_webhook_but_only_once(world):

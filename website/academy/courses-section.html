@@ -47,6 +47,9 @@
   .tlg-academy .tlg-buy li, .tlg-academy .tlg-buy p { line-height: 1.5; margin: .25rem 0; }
   .tlg-academy .tlg-check { display: flex; gap: .6rem; align-items: flex-start; margin: .8rem 0; font-size: .98rem; line-height: 1.45; cursor: pointer; }
   .tlg-academy .tlg-check input { width: 1.35rem; height: 1.35rem; flex: none; margin-top: .1rem; }
+  .tlg-academy .tlg-student { margin: .8rem 0; }
+  .tlg-academy .tlg-student label { display: block; margin: .5rem 0; font-size: .98rem; }
+  .tlg-academy .tlg-student input { display: block; width: 100%; box-sizing: border-box; margin-top: .2rem; padding: .55rem .6rem; font: inherit; border: 1px solid #b9c2bf; border-radius: 6px; background: #fff; }
   .tlg-academy .tlg-fine { font-size: .9rem; color: #5d6b68; }
   .tlg-academy .tlg-btn[disabled] { opacity: .6; cursor: default; }
   .tlg-academy .tlg-foot { margin-top: 1.5rem; font-size: 1rem; color: #5d6b68; line-height: 1.55; }
@@ -101,28 +104,49 @@
 </div>
 <script>
   /* Booking (plan job 21). Asks the shop API which courses are on sale; each of those cards gets its price and
-     a "Book this course" button that goes straight to Stripe's payment page (card, Apple Pay, Google Pay,
-     Klarna). Nothing to tick and no date to pick (user 2026-12-01): the school contacts the buyer with the
-     available dates. After paying, Stripe sends the buyer to /academy/booking/. Nobody logs in. If the API
-     cannot be reached the cards stay exactly as they are. */
+     a "Book this course" button. That opens three boxes for the student's name, email and mobile (user
+     2026-12-02: Stripe only knows who paid, and the school has to reach the student), then goes to Stripe's
+     payment page (card, Apple Pay, Google Pay, Klarna). Nothing to tick and no date to pick (user 2026-12-01):
+     the school contacts the student with the available dates. After paying, Stripe sends the buyer to
+     /academy/booking/. Nobody logs in. If the API cannot be reached the cards stay exactly as they are. */
   (function () {
     var API = "https://r58s7yuqre.execute-api.eu-west-2.amazonaws.com";
     var root = document.getElementById("tlg-academy-courses");
     if (!root || !window.fetch) return;
     function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
     function money(p) { return "£" + (p / 100).toLocaleString("en-GB", { minimumFractionDigits: p % 100 ? 2 : 0 }); }
-    // What a "Book" button does, and the note under it. `id` is a course or a combination.
-    function wire(card, pay, id, terms) {
+    // What a "Book" button does: opens the student's details, whose own button goes to payment. `id` is a course or a combination.
+    function wire(card, open, id, terms) {
+      var panel = document.createElement("div");
+      panel.className = "tlg-buy";
+      panel.innerHTML = '<div class="tlg-student"><p><strong>Who is coming on the course?</strong></p>' +
+        '<label>Student\'s full name<input type="text" name="name" autocomplete="name" maxlength="100" required></label>' +
+        '<label>Student\'s email<input type="email" name="email" autocomplete="email" maxlength="200" required></label>' +
+        '<label>Student\'s mobile number<input type="tel" name="phone" autocomplete="tel" maxlength="20" required></label></div>' +
+        '<button type="button" class="tlg-btn tlg-btn-gold">Continue to payment</button>';
+      card.appendChild(panel);
       var note = document.createElement("p");
       note.className = "tlg-fine tlg-after";
       note.innerHTML = "Once you have booked, we will be in contact within the next 24 business hours with the available dates. " +
         "Pay securely by card, Apple Pay or Google Pay, or spread the cost with Klarna if you are eligible." + (terms ? " " + esc(terms) : "");
       card.appendChild(note);
+      open.setAttribute("aria-expanded", "false");
+      open.addEventListener("click", function () {
+        var on = !panel.classList.contains("on");
+        panel.classList.toggle("on", on); open.setAttribute("aria-expanded", on ? "true" : "false");
+        if (on) { panel.scrollIntoView({ block: "nearest", behavior: "smooth" }); field("name").focus({ preventScroll: true }); }
+      });
+      var pay = panel.querySelector("button");
+      function field(n) { return panel.querySelector('input[name="' + n + '"]'); }
       pay.addEventListener("click", function () {
+        var student = { name: field("name").value.trim(), email: field("email").value.trim(), phone: field("phone").value.trim() };
+        if (student.name.length < 2) { alert("Please enter the student's full name."); field("name").focus(); return; }
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(student.email)) { alert("Please enter the student's email address."); field("email").focus(); return; }
+        if (student.phone.replace(/\D/g, "").length < 10) { alert("Please enter the student's mobile number."); field("phone").focus(); return; }
         var label = pay.textContent;
         pay.disabled = true; pay.textContent = "Taking you to payment…";
-        fetch(API + "/shop/courses/" + encodeURIComponent(id) + "/checkout", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ confirm: true }) })
-          .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok || !j.url) throw new Error(j.error || "Booking is not available right now. Please contact us."); location.href = j.url; }); })
+        fetch(API + "/shop/courses/" + encodeURIComponent(id) + "/checkout", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ confirm: true, student: student }) })
+          .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok || !j.url) throw new Error((j.error ? j.error.charAt(0).toUpperCase() + j.error.slice(1) + "." : "") || "Booking is not available right now. Please contact us."); location.href = j.url; }); })
           .catch(function (e) { alert(e.message); pay.disabled = false; pay.textContent = label; });
       });
     }
