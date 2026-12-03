@@ -216,7 +216,6 @@ OPS = {
         name
         patchTestRequired
         employeeRequired
-        roomRequired
         serviceGroup {
           __typename
           appointmentColor
@@ -630,7 +629,6 @@ fragment AppointmentProtectionDepositFragment on AppointmentProtection_Deposit {
         __typename
         id
         name
-        roomRequired
         employeeRequired
         rooms {
           __typename
@@ -699,7 +697,6 @@ fragment AppointmentProtectionDepositFragment on AppointmentProtection_Deposit {
             __typename
             id
             name
-            roomRequired
             employeeRequired
             rooms {
               __typename
