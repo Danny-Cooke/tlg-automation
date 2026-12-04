@@ -323,6 +323,7 @@ resource "aws_lambda_function" "bot" {
       CONVERSATIONS_TABLE        = aws_dynamodb_table.conversations.name
       CLIENTS_TABLE              = aws_dynamodb_table.clients.name
       PATCH_TEST_LEAD_HOURS      = tostring(var.patch_test_lead_hours)
+      HANDOVER_IDLE_HOURS        = tostring(var.handover_idle_hours)
       ESCALATION_TOPIC_ARN       = aws_sns_topic.escalations.arn
       OPS_TOPIC_ARN              = local.ops_topic_arn
       META_SECRET_ARN            = aws_secretsmanager_secret.meta[each.key].arn

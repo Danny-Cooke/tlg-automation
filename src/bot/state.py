@@ -27,8 +27,9 @@ TEAM_MARK = "[sent by the team from the inbox]"
 # this long: the conversation is theirs while they are in it (user, 2026-11-16).
 TEAM_QUIET_SECONDS = int(float(os.environ.get("TEAM_QUIET_MINUTES", "30")) * 60)
 # A hand-over on a thread nobody has written on for this long is over: the
-# next message starts fresh (the backstop agreed for job 9, 2026-10-22).
-HANDOVER_IDLE_SECONDS = int(float(os.environ.get("HANDOVER_IDLE_DAYS", "7")) * 86400)
+# next message starts fresh (the backstop agreed for job 9, 2026-10-22; cut
+# from 7 days to 24 hours on 2026-12-04).
+HANDOVER_IDLE_SECONDS = int(float(os.environ.get("HANDOVER_IDLE_HOURS", "24")) * 3600)
 
 
 @dataclass

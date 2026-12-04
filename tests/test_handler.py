@@ -868,20 +868,20 @@ def test_a_reply_is_dropped_when_the_team_answer_first(wired, monkeypatch):
     assert turns(store.items["psid1"]) == [{"role": "user", "content": "how much is gel polish?"}]  # the unsent reply is not on record
 
 
-def test_a_handover_nobody_has_touched_for_a_week_is_over(wired, monkeypatch):
+def test_a_handover_nobody_has_touched_for_a_day_is_over(wired, monkeypatch):
     monkeypatch.setattr(handler, "MODE", "live")
     import time
 
     store = MemoryStore()
     old = Conversation(sender_id="psid1", history=[{"role": "user", "content": "refund please"}, {"role": "assistant", "content": "Let me check x"}])
     old.hand_over("jess", "nails", "complaint")
-    old.updated_at = int(time.time()) - 8 * 86400
+    old.updated_at = int(time.time()) - 25 * 3600
     store.items["psid1"] = old
     handler.process_message(inbound("Hi, can I book gel polish?", mid="m9"), store)
     assert wired["sent"] == [("psid1", "Here's the link.")] and old.handed_to_jess is False
     assert "This thread is with" not in wired["context"][-1]
 
-    recent = Conversation(sender_id="psid2", updated_at=int(time.time()) - 2 * 86400)
+    recent = Conversation(sender_id="psid2", updated_at=int(time.time()) - 23 * 3600)
     recent.hand_over("jess", "nails", "complaint")
     assert not recent.handover_lapsed() and old.thread()[0] == {"role": "user", "content": "refund please"}
 

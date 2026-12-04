@@ -442,8 +442,8 @@ How it works now (`src/bot/handler.py`, `state.py`, `meta.py`):
    that thread for 12 hours (`HANDOVER_NUDGE_HOURS`); the kind then reads
    "waiting on you".
 6. **Backstop.** A hand-over on a thread where nobody (client, bot or
-   team) has written for 7 days (`HANDOVER_IDLE_DAYS`) is over; the next
-   message starts fresh.
+   team) has written for 24 hours (`handover_idle_hours`, was 7 days until
+   2026-12-04) is over; the next message starts fresh.
 
 Rules kept: complaints are never answered by the bot; hair is never booked
 in chat; an opening message the bot cannot help with still gets no reply

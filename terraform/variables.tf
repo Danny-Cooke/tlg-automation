@@ -180,6 +180,12 @@ variable "patch_test_lead_hours" {
   default     = 24
 }
 
+variable "handover_idle_hours" {
+  description = "A hand-over on a thread where nobody (client, bot or team) has written for this many hours is over; the next message starts fresh."
+  type        = number
+  default     = 24
+}
+
 variable "chaser_schedule" {
   description = "When the confirmation chaser runs (plan job 14): 09:00 and 17:00, the two ends of the hours a text may go. EventBridge cron, in chaser_timezone."
   type        = string

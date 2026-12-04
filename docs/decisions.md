@@ -1110,3 +1110,15 @@ course-dates page, and they are copied on the learner's emails. A
 checkout request with no student (a cached copy of the old page) still
 works and falls back to Stripe's details, so the API and the page can be
 published in either order.
+
+## 2026-12-04: a hand-over lapses after 24 quiet hours, not 7 days
+
+The user's own Messenger thread asked about tattoo prices on 27 Nov and
+was handed to Carmen. On 4 Dec, 6 days 16 hours later, a lashes question
+was still treated as part of that hand-over and got no reply. The user:
+"the handover needs to be dropped after 24hours". The backstop from job 9
+is now 24 hours with nobody (client, bot or team) writing on the thread,
+set by the Terraform variable `handover_idle_hours` (env
+`HANDOVER_IDLE_HOURS`, replacing the unset `HANDOVER_IDLE_DAYS`). The
+30-minute quiet after a team reply and the 12-hour Telegram nudge are
+unchanged.
