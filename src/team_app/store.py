@@ -95,6 +95,29 @@ class Store:
         if token:
             self.table.delete_item(Key={"PK": f"SESSION#{_hash(token)}", "SK": "SESSION"})
 
+    # -- sign-in codes ----------------------------------------------------------
+
+    def remember_code(self, code: str, fb_id: str, seconds: int) -> None:
+        """A Facebook code that has just been swapped, and who it was for (see handler.callback)."""
+        self.table.put_item(Item={"PK": f"CODE#{_hash(code)}", "SK": "CODE", "fb_id": fb_id,
+                                  "ttl": int(time.time()) + seconds})
+
+    def take_code(self, code: str) -> str | None:
+        """Who a recently swapped code was for, once: the record is deleted as it is read."""
+        if not code:
+            return None
+        try:
+            out = self.table.delete_item(Key={"PK": f"CODE#{_hash(code)}", "SK": "CODE"},
+                                         ConditionExpression="attribute_exists(PK)", ReturnValues="ALL_OLD")
+        except Exception as exc:  # noqa: BLE001 - ConditionalCheckFailed: no such code
+            if "ConditionalCheckFailed" in type(exc).__name__ or "ConditionalCheckFailed" in str(exc):
+                return None
+            raise
+        item = out.get("Attributes") or {}
+        if not item or int(item.get("ttl", 0)) < time.time():
+            return None
+        return item.get("fb_id")
+
     # -- push subscriptions -------------------------------------------------
 
     def save_subscription(self, fb_id: str, subscription: dict, device: str = "") -> None:

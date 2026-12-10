@@ -41,6 +41,13 @@ class FakeStore:
         self.bootstrapped = fb_id
         return True
 
+    def remember_code(self, code, fb_id, seconds):
+        self.codes = getattr(self, "codes", {})
+        self.codes[code] = fb_id
+
+    def take_code(self, code):
+        return getattr(self, "codes", {}).pop(code, None)
+
     def create_session(self, fb_id):
         token = f"tok-{fb_id}-{len(self.sessions)}"
         self.sessions[token] = fb_id
@@ -91,7 +98,9 @@ class FakeGraph:
     def get(self, url, params=None, timeout=None):
         self.calls.append((url, params))
         if url.endswith("/oauth/access_token"):
-            return Resp(200, {"access_token": "user-token"}) if params["code"] == "good" else Resp(400, {"error": {"message": "bad code"}})
+            if params["code"] == "used":
+                return Resp(400, {"error": {"message": "This authorization code has been used."}})
+            return Resp(200, {"access_token": "user-token"}) if params["code"].startswith("good") else Resp(400, {"error": {"message": "bad code"}})
         return Resp(200, self.person)
 
 
@@ -123,7 +132,9 @@ def sign_in(store, person, http=None):
     """Run the real login + callback; returns (response, session token)."""
     start = handler.lambda_handler(request("GET", "/api/auth/login"), store=store)
     state = start["cookies"][0].split(";")[0].split("=", 1)[1]
-    event = request("GET", "/api/auth/callback", query={"code": "good", "state": state})
+    code = "good" if not getattr(store, "codes_used", 0) else f"good-{store.codes_used}"  # Facebook codes are unique
+    store.codes_used = getattr(store, "codes_used", 0) + 1
+    event = request("GET", "/api/auth/callback", query={"code": code, "state": state})
     event["cookies"] = [f"{handler.STATE_COOKIE}={state}"]
     out = handler.lambda_handler(event, store=store, http=http or FakeGraph(person))
     token = ""
@@ -332,6 +343,49 @@ def test_a_bad_state_or_code_does_not_sign_in():
     event["cookies"] = [f"{handler.STATE_COOKIE}={state}"]
     out = handler.lambda_handler(event, store=store, http=FakeGraph({"id": "x", "name": "X"}))
     assert "error=" in out["headers"]["location"] and not store.sessions
+
+
+def _callback(store, code, state=None, cookie_state=None, http=None, wait=None):
+    event = request("GET", "/api/auth/callback", query={"code": code, "state": state or ""})
+    if cookie_state:
+        event["cookies"] = [f"{handler.STATE_COOKIE}={cookie_state}"]
+    return handler.lambda_handler(event, store=store, http=http or FakeGraph({"id": "danny", "name": "Danny"}), wait=wait or (lambda s: None))
+
+
+def _session_of(resp):
+    return [c for c in resp.get("cookies", []) if c.startswith(handler.SESSION_COOKIE + "=") and "Max-Age=0" not in c]
+
+
+def test_the_same_code_twice_signs_in_both_times():
+    """Phones deliver Facebook's redirect twice; the second copy has no state cookie (2026-12-10)."""
+    store = FakeStore()
+    out, token = sign_in(store, {"id": "danny", "name": "Danny"})
+    assert token and store.codes == {"good": "danny"}
+    again = _callback(store, "good")  # second browser: no state cookie, same code
+    assert again["headers"]["location"] == "/#/" and _session_of(again)
+    third = _callback(store, "good")  # only once
+    assert "error=" in third["headers"]["location"]
+
+
+def test_a_used_code_waits_for_the_other_copy_to_finish():
+    store = FakeStore()
+    sign_in(store, {"id": "danny", "name": "Danny"})
+    waited = []
+
+    def wait(seconds):
+        waited.append(seconds)
+        if len(waited) == 2:  # the first copy records the code while this one waits
+            store.remember_code("used", "danny", 120)
+
+    out = _callback(store, "used", state="s", cookie_state="s", wait=wait)
+    assert out["headers"]["location"] == "/#/" and _session_of(out) and len(waited) == 2
+
+
+def test_a_used_code_nobody_recorded_shows_metas_reason():
+    store = FakeStore()
+    out = _callback(store, "used", state="s", cookie_state="s")
+    assert "error=" in out["headers"]["location"] and "has%20been%20used" in out["headers"]["location"]
+    assert not _session_of(out)
 
 
 def test_removed_people_cannot_sign_back_in():

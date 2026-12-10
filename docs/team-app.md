@@ -33,6 +33,11 @@ phone (home-screen app) ──► CloudFront ── /* ──► S3 (team-app/we
   which does not come back into an iPhone home-screen app). The API swaps
   the code for the person's app-scoped Facebook id and name, throws the
   Facebook token away, and sets its own HttpOnly session cookie (90 days).
+- **Phones deliver Facebook's redirect twice** (seen 2026-12-10: Facebook's page opens in an
+  overlay or the Facebook app, then the link is handed over again). Facebook refuses a code
+  the second time, so the API remembers each swapped code for 2 minutes and signs the same
+  person in again when it comes back (`handler.callback`). Other Facebook refusals show
+  Meta's reason on the login screen.
 - **Who gets in:** the first person ever to sign in becomes an admin. Make
   sure that is Danny, straight after the first deploy. Everyone after that
   waits as "pending" until an admin lets them in on the Team page and picks

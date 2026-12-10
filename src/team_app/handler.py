@@ -30,6 +30,7 @@ import json
 import logging
 import os
 import secrets
+import time
 from urllib.parse import quote
 
 from . import auth, categories, push
@@ -45,6 +46,7 @@ CSRF_HEADER = "x-tlg-team"
 ROLES = ("admin", "user")
 PAGE = 50
 PRIVATE = {"PK", "SK", "GSI1PK", "GSI1SK", "ttl"}
+REPLAY_SECONDS = 120  # how long a swapped sign-in code may come back (callback)
 
 
 def _json(status: int, body, cookies: list[str] | None = None) -> dict:
@@ -98,22 +100,22 @@ def _public(item: dict | None) -> dict | None:
     return None if item is None else {k: v for k, v in item.items() if k not in PRIVATE}
 
 
-def lambda_handler(event: dict, context=None, store: Store | None = None, http=None, send=None) -> dict:
+def lambda_handler(event: dict, context=None, store: Store | None = None, http=None, send=None, wait=None) -> dict:
     method = event.get("requestContext", {}).get("http", {}).get("method", "GET")
     path = (event.get("rawPath") or "/").rstrip("/") or "/"
     store = store or Store()
     try:
-        return route(event, method, path, store, http, send)
+        return route(event, method, path, store, http, send, wait)
     except Exception:  # noqa: BLE001 - one bad request must not leak a stack trace
         log.exception("Request failed: %s %s", method, path)
         return _json(500, {"error": "something went wrong"})
 
 
-def route(event, method, path, store, http, send):
+def route(event, method, path, store, http, send, wait=None):
     if path == "/api/auth/login" and method == "GET":
         return login()
     if path == "/api/auth/callback" and method == "GET":
-        return callback(event, store, http)
+        return callback(event, store, http, wait)
 
     headers = {k.lower(): v for k, v in (event.get("headers") or {}).items()}
     if method != "GET" and headers.get(CSRF_HEADER) != "1":
@@ -181,24 +183,52 @@ def login() -> dict:
     return _redirect(url, cookies=[_cookie(STATE_COOKIE, state, max_age=600, path="/api/auth")])
 
 
-def callback(event: dict, store: Store, http=None) -> dict:
+def callback(event: dict, store: Store, http=None, wait=None) -> dict:
+    """Facebook's redirect back. On phones the same redirect often arrives twice
+    (Facebook's page opens in an overlay or the Facebook app, then the link is
+    handed to the browser or home-screen app again), and Facebook refuses a code
+    the second time ("This authorization code has been used", seen 2026-12-10).
+    So a swapped code is remembered for REPLAY_SECONDS, and a repeat of it signs
+    the same person in again in whichever browser it lands in. The state check
+    is skipped for a repeat: the second browser never had the state cookie, and
+    the code itself is single-use from Facebook and short-lived here."""
     clear_state = _cookie(STATE_COOKIE, "", max_age=0, path="/api/auth")
     query = event.get("queryStringParameters") or {}
     if query.get("error"):
         return _redirect("/#/login?error=" + quote(query.get("error_description") or "Facebook sign-in was cancelled"), [clear_state])
+    code = query.get("code") or ""
+    repeat = store.take_code(code)
+    if repeat:
+        log.info("Repeat of a sign-in code; signing %s in again", repeat)
+        return _finish_login(store, store.member(repeat), None, clear_state)
     expected = _read_cookie(event, STATE_COOKIE)
     if not expected or not secrets.compare_digest(expected, query.get("state") or ""):
         return _redirect("/#/login?error=" + quote("Sign-in expired, please try again"), [clear_state])
     keys = secret()
     try:
-        person = auth.identify(query.get("code") or "", app_id=keys.get("meta_app_id", ""),
+        person = auth.identify(code, app_id=keys.get("meta_app_id", ""),
                                app_secret=keys.get("meta_app_secret", ""), site=site_url(), http=http)
     except auth.LoginError as exc:
+        if "has been used" in str(exc):
+            # The other copy of this redirect got there first and may still be
+            # finishing: give it a moment to record who the code was for.
+            for _ in range(8):
+                (wait or time.sleep)(0.5)
+                repeat = store.take_code(code)
+                if repeat:
+                    log.info("Sign-in code used by the other copy of the redirect; signing %s in here too", repeat)
+                    return _finish_login(store, store.member(repeat), None, clear_state)
         log.warning("Facebook sign-in failed: %s", exc)
-        return _redirect("/#/login?error=" + quote("Facebook would not sign you in"), [clear_state])
+        return _redirect("/#/login?error=" + quote(f"Facebook would not sign you in: {str(exc)[:120]}"), [clear_state])
+    store.remember_code(code, person["id"], REPLAY_SECONDS)
+    return _finish_login(store, store.member(person["id"]), person, clear_state)
 
-    member = store.member(person["id"])
+
+def _finish_login(store: Store, member: dict | None, person: dict | None, clear_state: str) -> dict:
+    """Session for a member; a first sign-in (person given, no member yet) creates them."""
     if member is None:
+        if person is None:
+            return _redirect("/#/login?error=" + quote("Sign-in expired, please try again"), [clear_state])
         first = store.claim_bootstrap(person["id"])
         member = {
             "fb_id": person["id"], "name": person["name"],
@@ -211,10 +241,11 @@ def callback(event: dict, store: Store, http=None) -> dict:
     member = _public(member)
     if member.get("status") == "removed":
         return _redirect("/#/login?error=" + quote("Your access to the TLG app has been removed"), [clear_state])
-    member["name"] = person["name"] or member.get("name", "")
+    if person:
+        member["name"] = person["name"] or member.get("name", "")
     member["last_login"] = now_iso()
     store.put_member(member)
-    token = store.create_session(person["id"])
+    token = store.create_session(member["fb_id"])
     return _redirect("/#/" if member["status"] == "active" else "/#/pending",
                      [clear_state, _cookie(SESSION_COOKIE, token, max_age=SESSION_DAYS * 86400)])
 
