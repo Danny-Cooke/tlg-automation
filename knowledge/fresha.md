@@ -106,7 +106,13 @@ server returns the next screen. `src/bot/availability.py` does this:
    `primaryAction.id` is a JSON string; a single-variant service carries
    `onScreenServicesServiceVariantAdd` directly, a multi-variant one carries
    `onScreenServicesModalServiceOpen` with the `serviceVariants` to build
-   the add action from.
+   the add action from. The string is a JSON array `[action, locationId]`;
+   since early Dec 2026 (found 2026-12-09) it has a third element, a short
+   token such as `"AYcaAQ"`, on every action including `continueAction`.
+   A built add action must carry everything after the action unchanged,
+   or the 2-element parse fails ("unreadable booking action").
+   Services needing a patch test go to a patch-test screen after Continue,
+   not the time screen, so availability returns no slots for them.
 2. `BookingFlow_ActionButtonPressed_Mutation`, persisted hash
    `6bd8507eeae4c39450fd5b72d436414939ed7176d943ba4f57dd0627f518f565`,
    variables `{id: <action id>, cartId, shouldAutoContinue: true}`. Press

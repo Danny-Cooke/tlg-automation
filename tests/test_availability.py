@@ -113,6 +113,20 @@ def test_multi_variant_service_builds_the_add_action():
     assert built[1] == LOCATION
 
 
+def test_three_part_action_from_dec_2026_keeps_the_token():
+    """Fresha added a third element (a short token) to every action id in Dec 2026."""
+    single = json.dumps([{"type": "onScreenServicesServiceVariantAdd", "bookableId": "sv:1"}, LOCATION, "AYcaAQ"])
+    assert availability._add_action({"primaryAction": {"id": single}}) == single
+    modal = json.dumps([
+        {"type": "onScreenServicesModalServiceOpen", "catalogId": "s:2", "serviceVariants": [{"id": "sv:3", "requiresPatchTest": False}]},
+        LOCATION, "lfEwAQ",
+    ])
+    built = json.loads(availability._add_action({"primaryAction": {"id": modal}}))
+    assert built[0]["bookableId"] == "sv:3" and built[1:] == [LOCATION, "lfEwAQ"]
+    with pytest.raises(availability.AvailabilityError):
+        availability._add_action({"primaryAction": {"id": json.dumps([{"type": "x"}])}})
+
+
 def test_unknown_service_and_failures_become_notes_not_exceptions():
     http = FakeFresha()
     out = availability.check(http, "https://www.fresha.com/x", service="Unicorn wash", people=[("Jess", "1")], dates=["2026-10-20"])

@@ -186,9 +186,15 @@ def _add_action(item: dict) -> str:
     raw = (item.get("primaryAction") or item.get("secondaryAction") or {}).get("id")
     if not raw:
         raise AvailabilityError("service has no booking action")
+    # [action, location_id] until Dec 2026, then [action, location_id, token]
+    # (a short per-item string, e.g. "AYcaAQ"). Keep whatever follows the
+    # action as Fresha sent it.
     try:
-        first, location_id = json.loads(raw)
-    except (ValueError, TypeError):
+        parsed = json.loads(raw)
+        first, rest = parsed[0], parsed[1:]
+        if not isinstance(first, dict) or not rest:
+            raise ValueError
+    except (ValueError, TypeError, KeyError, IndexError):
         raise AvailabilityError("unreadable booking action") from None
     if first.get("type") == "onScreenServicesServiceVariantAdd":
         return raw
@@ -205,7 +211,7 @@ def _add_action(item: dict) -> str:
         "orderId": 0,
         "employeeRequired": True,
     }
-    return json.dumps([add, location_id], separators=(",", ":"))
+    return json.dumps([add, *rest], separators=(",", ":"))
 
 
 def _slots(time_screen: dict) -> list[str]:
