@@ -1,0 +1,4 @@
+# The team app's Lambda bundle (scripts/build_lambda.sh team_app). boto3 comes
+# with the runtime. Web push is done on cryptography directly (push.py).
+cryptography>=42
+requests>=2.32

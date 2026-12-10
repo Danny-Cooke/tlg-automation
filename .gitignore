@@ -34,3 +34,6 @@ lambda.zip
 
 # Academy: generated copy of academy/content for local serving; the deploy workflow copies it
 academy/web/content/
+
+# Team app QR codes are made by the Team app workflow at deploy time
+team-app/web/install-qr.*

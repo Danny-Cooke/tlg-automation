@@ -141,6 +141,19 @@ def test_notify_posts_to_telegram_except_for_spam(monkeypatch):
     escalation.notify(convo, "r", "t", to="jess", area="nails", kind="complaint", telegram=boom)  # must not raise
 
 
+def test_notify_carries_area_and_kind_for_the_team_app(monkeypatch):
+    monkeypatch.setenv("ESCALATION_TOPIC_ARN", "arn:aws:sns:eu-west-2:1:t")
+    published = []
+    sns = type("S", (), {"publish": lambda self, **kw: published.append(kw)})()
+    convo = Conversation(sender_id="psid1", channel="instagram", client_name="Danny Cooke")
+    escalation.notify(convo, "r", "t", to="jess", area="hair", kind="complaint", sns=sns, telegram=lambda t: None)
+    attrs = published[0]["MessageAttributes"]
+    assert attrs["area"]["StringValue"] == "hair" and attrs["kind"]["StringValue"] == "complaint"
+    assert attrs["channel"]["StringValue"] == "instagram"
+    escalation.notify(convo, "r", "t", sns=sns, telegram=lambda t: None)
+    assert "area" not in published[1]["MessageAttributes"] and "kind" not in published[1]["MessageAttributes"]
+
+
 def test_post_handover_without_config_is_a_quiet_no(monkeypatch):
     monkeypatch.delenv("TELEGRAM_SECRET_ARN", raising=False)
     telegram.bot_token.cache_clear()

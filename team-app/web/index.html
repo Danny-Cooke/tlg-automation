@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#2f5f5a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="TLG">
+  <title>TLG Team</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/icon-192.png">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="top">
+    <span class="brand">TLG <span class="brand-sub">Team</span></span>
+    <span id="who" class="who"></span>
+  </header>
+  <main id="view" class="view" aria-live="polite"><p class="muted">Loading…</p></main>
+  <nav id="tabs" class="tabs" hidden>
+    <a href="#/" data-tab="list">Hand-overs</a>
+    <a href="#/settings" data-tab="settings">Settings</a>
+    <a href="#/team" data-tab="team" id="tab-team" hidden>Team</a>
+  </nav>
+  <script src="/app.js"></script>
+</body>
+</html>

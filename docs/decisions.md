@@ -1122,3 +1122,29 @@ set by the Terraform variable `handover_idle_hours` (env
 `HANDOVER_IDLE_HOURS`, replacing the unset `HANDOVER_IDLE_DAYS`). The
 30-minute quiet after a team reply and the 12-hour Telegram nudge are
 unchanged.
+
+## 2026-12-07: the bot introduces itself as Jess's assistant
+
+The user asked that anyone asking who they are talking to is told "I'm Jess's
+assistant", and that the bot never reveals it is a bot. Agreed in part: it
+says "Jess's assistant" and never volunteers that it is automated, but if a
+client asks outright whether it is a bot or a real person it does not deny
+it. Lying to a direct question breaks Meta's expectation that automated
+replies are disclosed and is a trust problem for the salon if it comes out.
+It never claims to be Jess or a human. Rule in `persona/jess.md` ("Never").
+
+## 2026-12-10: the team app hears hand-overs from SNS, signs in with Facebook itself
+
+Plan job 22, stage 1. Hand-overs reach the app by a Lambda subscribed to the
+bot's escalations SNS topic, so the bot is not called and barely changed
+(only `area` and `kind` added as message attributes, which the categories
+need; the user agreed to that one change). The app and its API share one
+CloudFront distribution so the session cookie is first-party and HttpOnly.
+Sign-in is Facebook's own dialog by redirect and a Lambda code exchange,
+not Cognito: the Facebook token is thrown away now, and stage 2 needs the
+Meta side under our control anyway. The Meta app is a new Business-type
+"TLG Team" app in Development mode with the five people as app roles, so
+no App Review. The first person to sign in becomes admin; everyone else is
+let in by an admin, so a stranger with a role on the Meta app still cannot
+see anything. Web push is hand-written on `cryptography` because pywebpush
+and its dependencies have no wheels and the Lambda bundle takes wheels only.

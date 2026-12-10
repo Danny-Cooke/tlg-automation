@@ -6,6 +6,7 @@
 #   scripts/build_lambda.sh fresha_watch menu_sync -> build/fresha_watch  (named after the first package,
 #                                                                          holds every package listed)
 #   scripts/build_lambda.sh academy                -> build/academy       (no pip install; copies the course catalogue)
+#   scripts/build_lambda.sh team_app               -> build/team_app      (src/team_app/requirements.txt only)
 #
 # Installs deps for the Lambda target (arm64, python3.12) and copies the named
 # src/ packages next to them. The persona and the rendered salon config ship
@@ -26,11 +27,16 @@ rm -rf "$OUT"
 mkdir -p "$OUT"
 
 # The academy API needs only boto3, which the runtime provides, so its
-# bundle skips the dependency install.
+# bundle skips the dependency install. A package with its own
+# requirements.txt (team_app) installs that instead of the bot's.
+REQUIREMENTS="$ROOT/src/requirements.txt"
+if [ -f "$ROOT/src/${PACKAGES[0]}/requirements.txt" ]; then
+  REQUIREMENTS="$ROOT/src/${PACKAGES[0]}/requirements.txt"
+fi
 if [ "${PACKAGES[0]}" != "academy" ]; then
 python -m pip install \
   --quiet \
-  --requirement "$ROOT/src/requirements.txt" \
+  --requirement "$REQUIREMENTS" \
   --target "$OUT" \
   --platform manylinux2014_aarch64 \
   --implementation cp \

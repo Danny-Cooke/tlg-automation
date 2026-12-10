@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#2f5f5a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="TLG">
+  <title>Install the TLG app</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/icon-192.png">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="top">
+    <span class="brand">TLG <span class="brand-sub">Team</span></span>
+  </header>
+  <main class="view install">
+    <div class="install-hero">
+      <img src="/icons/icon-192.png" alt="" width="96" height="96" class="app-icon">
+      <h1>The TLG app</h1>
+      <p class="muted">Hand-overs from the bot, straight to your phone. For the TLG team only.</p>
+    </div>
+
+    <!-- Shown by install.js for the phone in hand; all hidden until then. -->
+
+    <section id="installed" hidden>
+      <p class="notice ok">The app is installed on this phone.</p>
+      <p><a class="btn block" href="/#/">Open the app</a></p>
+    </section>
+
+    <section id="android" hidden>
+      <h2>Android</h2>
+      <p><button class="btn block" id="install-btn" hidden>Install the app</button></p>
+      <p id="android-done" class="notice ok" hidden>Installed. Find <b>TLG</b> in your apps and open it from there.</p>
+      <div id="android-manual" hidden>
+        <ol class="steps">
+          <li>Tap the <span class="key" aria-label="menu">⋮</span> menu at the top right of Chrome.</li>
+          <li>Tap <b>Install app</b> (or <b>Add to Home screen</b>, then <b>Install</b>).</li>
+          <li>Open <b>TLG</b> from your apps.</li>
+        </ol>
+      </div>
+    </section>
+
+    <section id="iphone" hidden>
+      <h2>iPhone</h2>
+      <ol class="steps">
+        <li>
+          Tap the <b>Share</b> button at the bottom of Safari.
+          <svg class="glyph" viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path d="M12 3v12M7.5 7.5 12 3l4.5 4.5" fill="none" stroke="#1877f2" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 10H6.5A1.5 1.5 0 0 0 5 11.5v8A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5v-8A1.5 1.5 0 0 0 17.5 10H16" fill="none" stroke="#1877f2" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </li>
+        <li>
+          Scroll down and tap <b>Add to Home Screen</b>.
+          <svg class="glyph" viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4" fill="none" stroke="#1f2a28" stroke-width="1.8"/><path d="M12 8.5v7M8.5 12h7" stroke="#1f2a28" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </li>
+        <li>Tap <b>Add</b>, then open <b>TLG</b> from your home screen.</li>
+      </ol>
+      <p class="small">Needs iOS 16.4 or later for notifications (Settings &gt; General &gt; About shows the version).</p>
+    </section>
+
+    <section id="wrong-browser" hidden>
+      <p class="notice">This page is open inside another app (Facebook, Instagram, WhatsApp…), which cannot install apps.</p>
+      <p id="wrong-ios" hidden>Copy the link below and open it in <b>Safari</b>.</p>
+      <p id="wrong-android" hidden><a class="btn block" id="open-chrome" href="#">Open in Chrome</a></p>
+      <p><button class="btn secondary block" id="copy-link">Copy the link</button></p>
+      <p id="copied" class="small" aria-live="polite"></p>
+    </section>
+
+    <section id="desktop" hidden>
+      <h2>On your phone</h2>
+      <p>Scan this with your phone's camera to open this page there and install the app.</p>
+      <p class="qr"><img src="/install-qr.svg" alt="QR code for this page" width="240" height="240"></p>
+      <p class="small">Or go to <b id="page-url"></b> on your phone.</p>
+    </section>
+
+    <h2>After installing</h2>
+    <ol class="steps">
+      <li>Open <b>TLG</b> and log in with Facebook.</li>
+      <li>Wait for Danny, Jess or Carmen to let you in.</li>
+      <li>Go to <b>Settings</b>, tap <b>Turn on notifications</b>, and tick what you want to hear about.</li>
+    </ol>
+  </main>
+  <script src="/install.js"></script>
+</body>
+</html>

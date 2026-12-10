@@ -5,6 +5,34 @@ open: nothing below is built until the user says so, except where marked.
 Started 2026-10-19. Design reasoning lives in `docs/decisions.md`; Fresha
 facts in `knowledge/`.
 
+## Where things stand (2026-12-09)
+
+Uncommitted in the working tree (the user commits; nothing deployed):
+
+- **Fresha broke availability, fixed locally.** Since early Dec 2026 every
+  public booking-flow action id is `[action, locationId, token]`, not
+  `[action, locationId]`. `src/bot/availability.py` failed for everyone
+  ("unreadable booking action"), so the bot offered no times. Fix keeps
+  the extra elements; proven live 9 Dec (Gel polish slots for Jess and
+  Sav); new test `test_three_part_action_from_dec_2026_keeps_the_token`;
+  noted in `knowledge/fresha.md`. Menu sync and the public pages are fine.
+  **Still to do:** commit and deploy; check the dashboard (internal API)
+  booking path read-only once AWS creds work (they had expired, see below).
+  Patch-test services (e.g. Brow Tint) give no slots: Fresha shows a
+  patch-test screen after Continue; not known if that is new.
+  Idea, not agreed: a daily live slot lookup in the Fresha watch, which
+  only watches page shape and missed this.
+- **"Jess's assistant" rule** (`persona/jess.md` "Never", `docs/decisions.md`
+  2026-12-07): asked who they are talking to, the bot says "I'm Jess's
+  assistant"; asked outright if it is a bot, it does not deny it. The user
+  wanted it never revealed; agreed only in part, the user did not push back.
+- **TikTok DMs:** not possible for TLG. TikTok's Business Messaging API
+  excludes UK/EEA/CH accounts (TikTok docs, checked 7 Dec). QR-login inbox
+  tools break TikTok's terms. Suggested a bio line pointing to Instagram.
+  Not added as a job.
+- Full test suite and `terraform validate` not run this session (no pytest
+  in WSL; availability tests passed under a stand-in runner).
+
 ## Where things stand (2026-11-16)
 
 - **The bot "not replying" (team complaint, 16 Nov) was the hand-over lock, not a fault.** Both Lambdas had zero errors; 23 of 41 threads were handed over and never given back (job 9 unbuilt). Job 9 was redesigned by the user and rebuilt the same evening, see job 9 below: the bot reads every thread, answers what it can, reads the team's inbox replies and stays out for 30 minutes after one. Tests pass; **not committed, not deployed.** The existing locked threads need no clean-up: under the new code they are read again from the next message.
@@ -1124,6 +1152,130 @@ tlg-beauty.co.uk course pages, the academy subdomain, or both. Related,
 already owed: the two courses' activity numbers and badges, the academy
 going public now that courses are accredited, and the WordPress login for
 the course pages.
+
+### 22. TLG team app: hand-overs notify an app, staff sign in with Facebook (AGREED 2026-12-10; stage 1 BUILT 2026-12-10, not committed or deployed; stage 2 not built)
+
+The user (2026-12-10): a TLG app the bot's escalations come through to,
+instead of Telegram, signed into with the team's Meta (Facebook) login.
+Later it grows into creating posts and adverts.
+
+Phase 1 scope (user, 2026-12-10): **a notification in the app for each
+escalation, and Facebook login. No replying from the app. The bot is not
+changed at all.**
+
+Decided 2026-12-10:
+- Home-screen web app (PWA), not an App Store app.
+- Users: the user (Danny), Carmen, Jess, Lori-Dee and Sophie; all five have
+  a Facebook account (confirmed 2026-12-10).
+- Roles: **admins** Danny, Jess, Carmen; **users** Lori-Dee, Sophie.
+- Telegram keeps running alongside for a trial.
+- Lives in this repo.
+
+Proposed shape (new stack `terraform/team_app`, same pattern as
+`terraform/academy`):
+
+- **Hosting:** S3 + CloudFront on e.g. `team.tlg-beauty.co.uk`. Added to
+  the home screen it gets push notifications on Android and iPhone
+  (iOS 16.4+, only once added to the home screen).
+- **Where escalations come from, without touching the bot:** the bot
+  already publishes every hand-over to the SNS topic
+  `aws_sns_topic.escalations` (`escalation.notify`, the email). A new
+  Lambda subscribes to that topic, keeps the ones whose subject starts
+  "[TLG bot] Needs you", saves each to a DynamoDB table and sends a web
+  push (VAPID keys in Secrets Manager) to the signed-in devices. The
+  message carries client, channel, "For:", reason, latest message, recent
+  thread and the Business Suite link, which is what the app shows. Bot
+  bookings on the same topic have a different subject and are skipped.
+  Spam ("spam" kind) also lands on the topic with the same subject and
+  can only be told apart by its reason text: to check on the build.
+- **The app:** a list of escalations, newest first; tapping one shows the
+  detail and the Business Suite link to answer in. Nothing is sent to the
+  client or the bot from the app.
+- **Sign-in:** Facebook Login on a Meta app (existing Messenger app or a
+  new "TLG Team" one). The five users get a tester role on that Meta app,
+  so it stays in Development mode and needs no App Review. A Lambda checks
+  the Facebook token with Meta (`debug_token`), lets in only the five
+  (app-scoped user ids kept in SSM), and issues its own session cookie.
+- **API:** API Gateway HTTP API + Lambda + DynamoDB (escalations, sessions,
+  push subscriptions).
+
+Phase 2 (user, 2026-12-10): **Facebook posts and boosting them as adverts.**
+
+- Create a post on the TLG Page (text, pictures) and boost it, laid out
+  like Business Suite's boost screen so it feels the same: locations with
+  a distance slider around each, keywords (Meta's "detailed targeting"
+  interests, searched live from Meta), age and gender, a daily or total
+  budget slider and a duration slider, and Meta's estimated reach updating
+  as the sliders move.
+- **Admins** (Danny, Jess, Carmen) press Submit and it goes straight to
+  Meta. The ad is charged to the payment method on TLG's ad account
+  (Danny's card). The app never sees or stores card details.
+- **Users** (Lori-Dee, Sophie) press Submit and it goes to an approval
+  queue. Each admin gets a notification. An admin checks the money has
+  arrived in the salon's bank by bank transfer (by hand, outside the app),
+  ticks "payment received" and presses Submit for them. The app records
+  who approved it, the amount and when; the user is told it went live or
+  was turned down.
+- How it is done on Meta: Page post with `pages_manage_posts`; the
+  boost is a campaign, ad set (targeting, budget, schedule) and ad
+  pointing at the post, through the Marketing API with
+  `ads_management`. Targeting search and reach estimate are Marketing
+  API reads. Standard access is enough while every user has a role on
+  the Meta app; to check on the build whether a Development-mode app
+  can run live ads on a real ad account, or the app must go Live.
+
+Later (not planned): replying from the app (needs a bot change: its echo
+handling would treat app sends as its own); "I've got it" / "Done"
+buttons; Instagram posts.
+
+Decided 2026-12-10 (second round):
+- **Notification categories** are by area and kind (hair, nails, lashes,
+  complaints, ...); each person ticks the ones they want on their
+  preferences page. This needs the area and kind in the SNS message: the
+  one small bot change in `escalation.notify` (two message attributes,
+  no behaviour change), against the earlier "don't change the bot". The
+  bot's areas are nails, hair, tattoos, aesthetics, beauty, general; there
+  is no "lashes" (lashes are "beauty").
+- **Ad account:** TLG's. Only Danny's Meta login is allowed to publish
+  adverts on it, so every advert goes out under Danny's access (a System
+  User in TLG's Business Manager with the ad account and Page assigned is
+  the non-expiring way to do that; else Danny's long-lived token,
+  renewed every 60 days).
+- **Approval:** posts and adverts from Lori-Dee and Sophie always need an
+  admin's approval; Jess or Carmen check the bank transfer arrived and
+  approve (Danny can too). Admins' own go straight out.
+- **Facebook and Instagram** both.
+- **The person enters the amount and the length of time**, and pays by
+  bank transfer before submitting.
+- **Cap: £50 per advert** (total spend over its run), for everyone,
+  admins included.
+
+Settled 2026-12-10 (third round): the two-attribute bot change is
+allowed; lashes are "beauty" (no new area); Danny, Jess and Carmen can
+all approve.
+
+**Stage 1 built 2026-12-10** (user's "build it"): hand-over notifications
+by category, preferences page, Facebook sign-in, admin/user roles, Team
+page. How it works and every operator step: `docs/team-app.md`. Code:
+`src/team_app/`, `team-app/web/`, `terraform/team_app/`,
+`.github/workflows/team-app.yml`, `scripts/team_app_setup.py`,
+`tests/test_team_app.py` (21 tests, passed locally under a stand-in
+runner). Bot change: `escalation.notify` adds `area`/`kind` SNS attributes
+(test in `tests/test_telegram.py`). Differences from the proposal:
+- Login goes through a new Business-type Meta app "TLG Team" with Facebook
+  Login for Business (config id), not the Messenger app, so stage 2 can
+  use the Marketing API on the same app.
+- Who gets in: the first sign-in becomes admin (Danny must go first); the
+  rest wait as pending until an admin lets them in. No id list in SSM.
+- Web push is written on `cryptography` directly: pywebpush and its
+  dependencies ship as source only and the bundle installs wheels only.
+- Icons are placeholders (`scripts/make_team_icons.py`).
+Domain decided 2026-12-10: `team.tlg-beauty.co.uk` (GitHub `TLG_TEAM_DOMAIN`). Install page built 2026-12-10 (user: a downloadable app installed from the website, not a store): `team.tlg-beauty.co.uk/install` (`team-app/web/install.html`, CloudFront function maps /install). Android gets Chrome's real Install button; iPhone gets Add to Home Screen (Apple allows no website installs in the UK); in-app browsers are sent to Chrome/Safari. QR code made at deploy by `scripts/make_team_qr.py` (segno). The workflow defaults the domain to team.tlg-beauty.co.uk. A sideloaded Android .apk was offered and not wanted.
+To do before it works: Meta app and testers, GitHub `TLG_TEAM_*`
+settings, commit, deploy the bot (attributes) and the Team app workflow,
+Danny signs in first. Unproven: Facebook login from inside the iPhone
+home-screen app (see `docs/team-app.md` "Checks"). Not built: the setting
+that turns Telegram off after the trial; stage 2.
 
 ## Open questions for the user
 

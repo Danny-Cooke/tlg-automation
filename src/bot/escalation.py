@@ -118,15 +118,21 @@ def notify(
     if not topic_arn:
         log.warning("ESCALATION_TOPIC_ARN not set; would have sent: %s", subject)
         return
+    attributes = {
+        "channel": {"DataType": "String", "StringValue": convo.channel or "unknown"},
+        "sender_id": {"DataType": "String", "StringValue": convo.sender_id},
+    }
+    # Area and kind for the team app's categories (plan job 22). SNS rejects
+    # an empty string value, so an unset one is left out.
+    for key, value in (("area", area), ("kind", kind)):
+        if value:
+            attributes[key] = {"DataType": "String", "StringValue": value}
     client = sns or _sns()
     client.publish(
         TopicArn=topic_arn,
         Subject=subject[:100],  # SNS subject limit
         Message=body,
-        MessageAttributes={
-            "channel": {"DataType": "String", "StringValue": convo.channel or "unknown"},
-            "sender_id": {"DataType": "String", "StringValue": convo.sender_id},
-        },
+        MessageAttributes=attributes,
     )
     log.info("Escalated %s", json.dumps({"sender_id": convo.sender_id, "reason": reason}))
 

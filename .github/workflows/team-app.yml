@@ -1,0 +1,166 @@
+name: Team app
+
+# Deploys the TLG team app on its own (plan job 22, docs/team-app.md): the
+# terraform/team_app stack, the secret (Meta app, web-push keys), then the
+# site files to S3 and a CloudFront invalidation. Needs the bot stack's
+# escalations SNS topic to exist; never changes the bot stacks.
+#
+# GitHub environment "prod", everything prefixed TLG_TEAM_:
+#   variables: TLG_TEAM_ENABLED              (true to apply; anything else plans only)
+#              TLG_TEAM_DOMAIN               (defaults to team.tlg-beauty.co.uk, user's choice 2026-12-10)
+#              TLG_TEAM_DOMAIN_READY         (true once both CNAME records exist in Krystal's DNS)
+#              TLG_TEAM_META_APP_ID          (the Meta app the team sign in through)
+#              TLG_TEAM_META_LOGIN_CONFIG_ID (optional: Facebook Login for Business configuration id)
+#   secrets:   TLG_TEAM_META_APP_SECRET      (that Meta app's secret)
+#   Also uses AWS_ROLE_ARN and OWNER_EMAIL like the other workflows.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "team-app/**"
+      - "src/team_app/**"
+      - "terraform/team_app/**"
+      - "tests/test_team_app.py"
+      - "scripts/team_app_setup.py"
+      - "scripts/build_lambda.sh"
+      - ".github/workflows/team-app.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "team-app/**"
+      - "src/team_app/**"
+      - "terraform/team_app/**"
+      - "tests/test_team_app.py"
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('team-app-pr-{0}', github.event.number) || 'team-app-prod' }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r src/requirements.txt -r src/team_app/requirements.txt -r requirements-dev.txt
+      - run: python -m pytest -q tests/test_team_app.py
+      - name: App JavaScript parses
+        run: node --check team-app/web/app.js && node --check team-app/web/sw.js && node --check team-app/web/install.js
+      - name: Manifest is valid JSON
+        run: python -c "import json; json.load(open('team-app/web/manifest.webmanifest')); print('manifest ok')"
+
+  deploy:
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment: prod
+    env:
+      AWS_REGION: eu-west-2
+      TF_IN_AUTOMATION: "true"
+      TF_INPUT: "0"
+      TF_VAR_environment: prod
+      TF_VAR_owner_email: ${{ vars.OWNER_EMAIL || '' }}
+      TF_VAR_team_domain: ${{ vars.TLG_TEAM_DOMAIN || 'team.tlg-beauty.co.uk' }}
+      TF_VAR_team_domain_ready: ${{ vars.TLG_TEAM_DOMAIN_READY || 'false' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.10.5"
+          terraform_wrapper: false
+
+      - name: The deploy role must be named in the prod environment
+        env:
+          ROLE: ${{ vars.AWS_ROLE_ARN }}
+        run: |
+          if [ -z "$ROLE" ]; then
+            echo "::error::AWS_ROLE_ARN is not set on the prod environment."
+            exit 1
+          fi
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Build the Lambda bundle
+        run: bash scripts/build_lambda.sh team_app
+
+      - name: Decide whether to apply
+        id: gate
+        env:
+          ENABLED: ${{ vars.TLG_TEAM_ENABLED }}
+        run: |
+          if [ "$ENABLED" = "true" ]; then
+            echo "apply=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "apply=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Plan only. Set TLG_TEAM_ENABLED=true on the prod environment to apply."
+          fi
+
+      - name: Team app - init
+        working-directory: terraform/team_app
+        run: terraform init
+
+      - name: Team app - plan
+        working-directory: terraform/team_app
+        run: terraform plan -no-color -out=tfplan
+
+      - name: Team app - apply
+        if: steps.gate.outputs.apply == 'true'
+        working-directory: terraform/team_app
+        run: terraform apply -no-color -auto-approve tfplan
+
+      - name: Team app - secret (Meta app, web-push keys)
+        if: steps.gate.outputs.apply == 'true'
+        working-directory: terraform/team_app
+        env:
+          META_APP_ID: ${{ vars.TLG_TEAM_META_APP_ID }}
+          META_APP_SECRET: ${{ secrets.TLG_TEAM_META_APP_SECRET }}
+          META_LOGIN_CONFIG_ID: ${{ vars.TLG_TEAM_META_LOGIN_CONFIG_ID }}
+        run: |
+          pip install --quiet boto3 cryptography
+          python ../../scripts/team_app_setup.py --secret-arn "$(terraform output -raw team_secret_arn)"
+
+      - name: Team app - QR code for the install page
+        if: steps.gate.outputs.apply == 'true'
+        working-directory: terraform/team_app
+        run: |
+          pip install --quiet segno
+          python ../../scripts/make_team_qr.py "$(terraform output -raw install_url)"
+
+      - name: Team app - publish the site
+        if: steps.gate.outputs.apply == 'true'
+        working-directory: terraform/team_app
+        run: |
+          BUCKET="$(terraform output -raw site_bucket)"
+          DIST="$(terraform output -raw cloudfront_distribution_id)"
+          # The app shell and service worker must never be stale; icons can be.
+          aws s3 sync ../../team-app/web "s3://$BUCKET" --delete --exclude "icons/*" --cache-control "no-cache"
+          aws s3 sync ../../team-app/web/icons "s3://$BUCKET/icons" --delete --cache-control "public, max-age=86400"
+          aws s3 cp "s3://$BUCKET/manifest.webmanifest" "s3://$BUCKET/manifest.webmanifest" \
+            --content-type "application/manifest+json" --cache-control "no-cache" --metadata-directive REPLACE
+          aws cloudfront create-invalidation --distribution-id "$DIST" --paths "/*" >/dev/null
+          echo "Site: $(terraform output -raw site_url)"
+          echo "Facebook redirect URI: $(terraform output -raw facebook_redirect_uri)"
+          echo "Install page (send this, or the QR code at /install-qr.png): $(terraform output -raw install_url)"
+
+      - name: Team app - DNS records for Krystal (until the domain is ready)
+        if: steps.gate.outputs.apply == 'true'
+        working-directory: terraform/team_app
+        run: |
+          echo "Certificate validation record:"; terraform output -json certificate_validation_record
+          echo "Site record:"; terraform output -json domain_record

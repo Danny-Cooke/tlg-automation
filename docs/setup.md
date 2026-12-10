@@ -572,3 +572,11 @@ config, login needs the values from `terraform output -json web_config`
 pasted into `academy/web/config.js`. Tests: `python -m pytest -q
 tests/test_academy.py`.
 
+
+## 8. TLG team app (plan job 22, `docs/team-app.md`)
+
+The team's home-screen app for the bot's hand-overs, with Facebook sign-in.
+Its own stack (`terraform/team_app`) and workflow (`team-app.yml`). Every
+step (Meta app "TLG Team", GitHub `TLG_TEAM_*` settings, DNS, first sign-in,
+phones) is in `docs/team-app.md`. Danny must be the first to sign in: the
+first sign-in becomes the admin.
