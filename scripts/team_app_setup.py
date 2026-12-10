@@ -6,6 +6,9 @@ after terraform apply; safe to run again.
     META_APP_SECRET         GitHub secret TLG_TEAM_META_APP_SECRET: that app's secret
     META_LOGIN_CONFIG_ID    GitHub variable TLG_TEAM_META_LOGIN_CONFIG_ID (optional): a "Facebook Login
                             for Business" configuration id; empty uses the plain Facebook Login dialog
+    POSTS_PAGE_TOKEN        GitHub secret TLG_POSTS_META_TOKEN: the "TLG Posts" system user's token
+                            (Meta app "TLG Posts"), used only to post to the Page (stage 2)
+    POSTS_PAGE_ID           the Facebook Page posts go to (the workflow passes The Looking Glass's)
 
 The web-push (VAPID) key pair is made the first time and then kept for good:
 a new pair would cut off every phone that has switched notifications on.
@@ -42,7 +45,8 @@ def merge(held: dict, env: dict) -> tuple[dict, list[str]]:
         out["vapid_private_key"], out["vapid_public_key"] = vapid_pair()
         changed.append("web-push keys created")
     for env_name, key in (("META_APP_ID", "meta_app_id"), ("META_APP_SECRET", "meta_app_secret"),
-                          ("META_LOGIN_CONFIG_ID", "meta_login_config_id")):
+                          ("META_LOGIN_CONFIG_ID", "meta_login_config_id"),
+                          ("POSTS_PAGE_TOKEN", "posts_page_token"), ("POSTS_PAGE_ID", "posts_page_id")):
         value = (env.get(env_name) or "").strip()
         if value and out.get(key) != value:
             out[key] = value
@@ -69,6 +73,8 @@ def main() -> int:
         print("Team app secret unchanged.")
     if not new.get("meta_app_id") or not new.get("meta_app_secret"):
         print("Facebook sign-in is not set up yet: set TLG_TEAM_META_APP_ID and the TLG_TEAM_META_APP_SECRET secret.")
+    if not new.get("posts_page_token"):
+        print("Posting is not set up yet: set the TLG_POSTS_META_TOKEN secret.")
     return 0
 
 

@@ -1153,7 +1153,7 @@ already owed: the two courses' activity numbers and badges, the academy
 going public now that courses are accredited, and the WordPress login for
 the course pages.
 
-### 22. TLG team app: hand-overs notify an app, staff sign in with Facebook (AGREED 2026-12-10; stage 1 BUILT 2026-12-10, not committed or deployed; stage 2 not built)
+### 22. TLG team app: hand-overs notify an app, staff sign in with Facebook (AGREED 2026-12-10; stage 1 LIVE 2026-12-10; stage 2 posts BUILT 2026-12-10, not deployed; adverts not built)
 
 The user (2026-12-10): a TLG app the bot's escalations come through to,
 instead of Telegram, signed into with the team's Meta (Facebook) login.
@@ -1276,6 +1276,39 @@ settings, commit, deploy the bot (attributes) and the Team app workflow,
 Danny signs in first. Unproven: Facebook login from inside the iPhone
 home-screen app (see `docs/team-app.md` "Checks"). Not built: the setting
 that turns Telegram off after the trial; stage 2.
+
+**Live 2026-12-10.** Meta app "TLG Team" (id 1527737495914588, Development
+mode, Danny Cooke business) uses the standard **Facebook Login** use case,
+not Login for Business: Meta will not combine the Marketing API or Pages
+use cases with Facebook Login on one app, so no config id is set. Both
+redirect URIs (CloudFront and team.tlg-beauty.co.uk) are saved. Deployed,
+Danny signed in as first admin. Phones deliver Facebook's redirect twice;
+fixed in 0d483ee (a repeated code signs the same person in again). Still
+to do: testers on the Meta app (Jess, Carmen, Lori-Dee, Sophie), the two
+Krystal DNS records then `TLG_TEAM_DOMAIN_READY=true`.
+
+**Stage 2 reshaped 2026-12-10 (user): posts first, adverts later. Posts BUILT 2026-12-10** (user's "go ahead get it done"): `src/team_app/posts.py`, `writer.py`, `facebook.py`, `media.py`, `team-app/web/posts.js`, media bucket at `/media/*`, 15 new tests; how it works in `docs/team-app.md` "Posts".
+- New post screen: photos and text together, with an **AI writer** ("nails,
+  xmas style post please") giving three suggestions in the page's voice;
+  photos first so it describes the real set. Voice source:
+  `persona/post-style.md`, examples `persona/facebook-posts.json` (165 posts
+  read from the page 2026-12-10). Uses Claude the same way as the bot.
+- **Publish now only**, no scheduling. Photos only, no video yet.
+- **Visible switch:** off = Facebook post created unpublished (test, not
+  public, admins see it); "Make visible" publishes that same post. Instagram
+  cannot be hidden, so Instagram only when Visible is on.
+- Lori-Dee and Sophie submit to the approval queue; admins approve.
+- No adverts yet (the £50 cap, sliders, bank-transfer check wait for later).
+- **Separate token from the bot.** Meta app "TLG Posts" (id 2104433230202457,
+  "Manage everything on your Page" use case, Danny Cooke business) and
+  system user "TLG Posts" (61597134343779) with the Page (Content,
+  Insights) and the app assigned. Its token never expires, scopes
+  `pages_manage_posts`, `pages_read_engagement`, `pages_show_list`,
+  `read_insights`; checked 2026-12-10 (CREATE_CONTENT on the Page). Stored
+  only as GitHub prod secret `TLG_POSTS_META_TOKEN`. A first token from a
+  dialog that closed early exists unused; "Revoke tokens" would kill both.
+- Instagram not set up yet: the system user has no Instagram asset and the
+  token no `instagram_content_publish`.
 
 ## Open questions for the user
 

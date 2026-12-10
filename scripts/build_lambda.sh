@@ -6,7 +6,8 @@
 #   scripts/build_lambda.sh fresha_watch menu_sync -> build/fresha_watch  (named after the first package,
 #                                                                          holds every package listed)
 #   scripts/build_lambda.sh academy                -> build/academy       (no pip install; copies the course catalogue)
-#   scripts/build_lambda.sh team_app               -> build/team_app      (src/team_app/requirements.txt only)
+#   scripts/build_lambda.sh team_app               -> build/team_app      (src/team_app/requirements.txt only,
+#                                                                          plus the post writer's persona files)
 #
 # Installs deps for the Lambda target (arm64, python3.12) and copies the named
 # src/ packages next to them. The persona and the rendered salon config ship
@@ -58,6 +59,11 @@ if [ -d "$OUT/bot" ]; then
   cp "$ROOT"/persona/*.md "$OUT/bot/persona/"
   # Salon facts travel in the bundle, not in an env var (4KB limit). Needs python-hcl2.
   python "$ROOT/scripts/render_salon_config.py" "$ROOT/terraform" "$OUT/bot/salon_config.json"
+fi
+if [ -d "$OUT/team_app" ]; then
+  # The AI post writer's voice: the house style and the Page's real posts.
+  mkdir -p "$OUT/team_app/persona"
+  cp "$ROOT/persona/post-style.md" "$ROOT/persona/facebook-posts.json" "$OUT/team_app/persona/"
 fi
 find "$OUT" -name "__pycache__" -type d -prune -exec rm -rf {} +
 

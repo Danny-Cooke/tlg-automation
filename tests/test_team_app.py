@@ -7,7 +7,7 @@ import pytest
 
 from bot import brain, escalation
 from bot.state import Conversation
-from team_app import auth, categories, handler, ingest, push
+from team_app import auth, categories, facebook, handler, ingest, posts, push, writer
 from team_app import config as team_config
 
 _spec = importlib.util.spec_from_file_location("team_app_setup", Path(__file__).resolve().parent.parent / "scripts" / "team_app_setup.py")
@@ -79,6 +79,33 @@ class FakeStore:
         if before:
             items = [e for e in items if e["GSI1SK"] < before]
         return items[:limit]
+
+    # stage 2
+    def put_post(self, post):
+        self.__dict__.setdefault("post_items", {})[post["id"]] = {**post, "GSI1SK": f"{post['created_at']}#{post['id']}"}
+
+    def post(self, post_id):
+        p = self.__dict__.get("post_items", {}).get(post_id)
+        return dict(p) if p else None
+
+    def posts(self, limit=50, before=""):
+        items = sorted(self.__dict__.get("post_items", {}).values(), key=lambda p: p["GSI1SK"], reverse=True)
+        if before:
+            items = [p for p in items if p["GSI1SK"] < before]
+        return [dict(p) for p in items[:limit]]
+
+    def put_media(self, rec):
+        self.__dict__.setdefault("media_items", {})[rec["id"]] = dict(rec)
+
+    def media(self, media_id):
+        return self.__dict__.get("media_items", {}).get(media_id)
+
+    def put_job(self, job):
+        self.__dict__.setdefault("jobs", {})[job["id"]] = dict(job)
+
+    def job(self, job_id):
+        j = self.__dict__.get("jobs", {}).get(job_id)
+        return dict(j) if j else None
 
 
 class Resp:
@@ -488,3 +515,240 @@ def test_setup_makes_push_keys_once_and_writes_meta_values():
     assert "web-push keys created" in changed
     again, changed = setup.merge(held, {})
     assert again == held and changed == []
+
+
+# -- posts (stage 2) ----------------------------------------------------------------
+
+JPEG_BYTES = b"\xff\xd8\xff\xe0" + b"photo" * 10
+JPEG_B64 = __import__("base64").b64encode(JPEG_BYTES).decode()
+
+
+class FakeBucket:
+    def __init__(self):
+        self.objects = {}
+
+    def put(self, media_id, data, content_type):
+        self.objects[media_id] = data
+
+    def get(self, media_id):
+        return self.objects[media_id]
+
+
+class FakeFacebook:
+    """requests-like: records every Graph call; `fail` makes the feed post fail."""
+
+    def __init__(self, fail=""):
+        self.calls, self.fail, self.photos = [], fail, 0
+
+    def get(self, url, params=None, timeout=None):
+        self.calls.append(("GET", url, params))
+        if params.get("fields") == "access_token":
+            return Resp(200, {"access_token": "PAGE-TOKEN", "id": "page"})
+        if params.get("fields") == "permalink_url":
+            return Resp(200, {"permalink_url": "https://www.facebook.com/page/posts/1"})
+        return Resp(404, {"error": {"message": "no"}})
+
+    def post(self, url, data=None, files=None, timeout=None):
+        self.calls.append(("POST", url, data, files))
+        if url.endswith("/photos"):
+            self.photos += 1
+            return Resp(200, {"id": f"photo{self.photos}"})
+        if url.endswith("/feed"):
+            if self.fail:
+                return Resp(400, {"error": {"message": self.fail}})
+            return Resp(200, {"id": "page_post1"})
+        return Resp(200, {"success": True})
+
+
+POSTS_SECRET = {**SECRET, "posts_page_token": "SYSTEM-TOKEN", "posts_page_id": "page"}
+
+
+@pytest.fixture
+def team(monkeypatch):
+    """Danny (admin) and Lori-Dee (user), signed in; Facebook and S3 faked."""
+    monkeypatch.setattr(posts, "secret", lambda: POSTS_SECRET)
+    facebook._page_tokens.clear()
+    store = FakeStore()
+    store.put_member({"fb_id": "danny", "name": "Danny", "role": "admin", "status": "active", "categories": []})
+    store.put_member({"fb_id": "lori", "name": "Lori-Dee", "role": "user", "status": "active", "categories": []})
+    pushes, jobs = [], []
+
+    class Team:
+        pass
+
+    t = Team()
+    t.store, t.bucket, t.fb, t.pushes, t.jobs = store, FakeBucket(), FakeFacebook(), pushes, jobs
+    t.admin, t.user = store.create_session("danny"), store.create_session("lori")
+    store.save_subscription("danny", {"endpoint": "https://push/danny"})
+    store.save_subscription("lori", {"endpoint": "https://push/lori"})
+
+    def call(method, path, who, payload=None, **kw):
+        out = handler.lambda_handler(request(method, path, cookie=who, body=payload), store=store, http=t.fb,
+                                     send=lambda sub, p, **k: pushes.append((sub["endpoint"], p)),
+                                     bucket=t.bucket, invoke=jobs.append, **kw)
+        return out["statusCode"], body(out)
+
+    t.call = call
+    return t
+
+
+def _photo(t, who):
+    status, out = t.call("POST", "/api/media", who, {"data": "data:image/jpeg;base64," + JPEG_B64})
+    assert status == 200 and out["url"] == f"/media/{out['id']}.jpg"
+    return out["id"]
+
+
+def test_photos_must_be_jpeg_or_png(team):
+    assert team.call("POST", "/api/media", team.admin, {"data": "aGVsbG8="})[0] == 400
+    assert team.call("POST", "/api/media", team.admin, {"data": "not base64!!"})[0] == 400
+    media_id = _photo(team, team.admin)
+    assert team.bucket.objects[media_id] == JPEG_BYTES and team.store.media(media_id)["owner"] == "danny"
+
+
+def test_an_admin_posts_straight_away_hidden_by_default(team):
+    media_id = _photo(team, team.admin)
+    status, post = team.call("POST", "/api/posts", team.admin, {"text": "Frosted in pink!", "media": [media_id]})
+    assert status == 200 and post["status"] == "hidden" and post["fb_post_id"] == "page_post1"
+    assert post["permalink"].startswith("https://www.facebook.com/")
+    photo = next(c for c in team.fb.calls if c[1].endswith("/photos"))
+    feed = next(c for c in team.fb.calls if c[1].endswith("/feed"))
+    assert photo[2]["published"] == "false" and photo[2]["access_token"] == "PAGE-TOKEN"
+    assert feed[2]["published"] == "false" and json.loads(feed[2]["attached_media[0]"]) == {"media_fbid": "photo1"}
+    assert feed[2]["message"] == "Frosted in pink!"
+    assert team.pushes == []
+
+
+def test_visible_on_publishes_to_the_public(team):
+    status, post = team.call("POST", "/api/posts", team.admin, {"text": "Walk-ins welcome today!", "visible": True})
+    feed = next(c for c in team.fb.calls if c[1].endswith("/feed"))
+    assert status == 200 and post["status"] == "published" and feed[2]["published"] == "true"
+
+
+def test_a_hidden_post_is_made_visible_not_posted_again(team):
+    _, post = team.call("POST", "/api/posts", team.admin, {"text": "Test"})
+    status, out = team.call("POST", f"/api/posts/{post['id']}/visible", team.admin)
+    assert status == 200 and out["status"] == "published"
+    assert ("POST", "https://graph.facebook.com/v21.0/page_post1", {"is_published": "true", "access_token": "PAGE-TOKEN"}, None) in team.fb.calls
+    assert sum(1 for c in team.fb.calls if c[1].endswith("/feed")) == 1
+    assert team.call("POST", f"/api/posts/{post['id']}/visible", team.admin)[0] == 400  # already visible
+
+
+def test_a_users_post_waits_for_an_admin_who_is_told(team):
+    media_id = _photo(team, team.user)
+    status, post = team.call("POST", "/api/posts", team.user, {"text": "Ice, ice, baby!", "media": [media_id], "visible": True})
+    assert status == 200 and post["status"] == "pending"
+    assert not any(c[1].endswith("/feed") for c in team.fb.calls)
+    assert [e for e, _ in team.pushes] == ["https://push/danny"]
+    assert team.pushes[0][1]["url"] == f"/#/posts/{post['id']}" and "Lori-Dee" in team.pushes[0][1]["title"]
+    # Lori cannot approve or make visible; Danny sees it, Lori sees only her own.
+    assert team.call("POST", f"/api/posts/{post['id']}/approve", team.user)[0] == 403
+    assert [p["id"] for p in team.call("GET", "/api/posts", team.admin)[1]["posts"]] == [post["id"]]
+
+
+def test_approving_posts_it_with_the_admins_edits_and_tells_the_author(team):
+    media_id = _photo(team, team.user)
+    _, post = team.call("POST", "/api/posts", team.user, {"text": "draft", "media": [media_id]})
+    team.pushes.clear()
+    status, out = team.call("POST", f"/api/posts/{post['id']}/approve", team.admin, {"text": "Better words!", "visible": True})
+    assert status == 200 and out["status"] == "published" and out["decided_by"] == "Danny"
+    feed = next(c for c in team.fb.calls if c[1].endswith("/feed"))
+    assert feed[2]["message"] == "Better words!" and feed[2]["published"] == "true"
+    assert [e for e, _ in team.pushes] == ["https://push/lori"] and team.pushes[0][1]["title"] == "Post approved"
+    assert team.call("POST", f"/api/posts/{post['id']}/approve", team.admin)[0] == 400  # not twice
+
+
+def test_turning_a_post_down_keeps_the_note_and_tells_the_author(team):
+    _, post = team.call("POST", "/api/posts", team.user, {"text": "draft"})
+    team.pushes.clear()
+    status, out = team.call("POST", f"/api/posts/{post['id']}/reject", team.admin, {"note": "Wrong photo"})
+    assert status == 200 and out["status"] == "rejected" and out["note"] == "Wrong photo"
+    assert team.pushes == [("https://push/lori", team.pushes[0][1])] and team.pushes[0][1]["body"] == "Wrong photo"
+
+
+def test_people_see_only_their_own_posts(team):
+    _, mine = team.call("POST", "/api/posts", team.admin, {"text": "Danny's"})
+    _, hers = team.call("POST", "/api/posts", team.user, {"text": "Lori's"})
+    assert [p["id"] for p in team.call("GET", "/api/posts", team.user)[1]["posts"]] == [hers["id"]]
+    assert team.call("GET", f"/api/posts/{mine['id']}", team.user)[0] == 404
+    assert team.call("GET", f"/api/posts/{hers['id']}", team.admin)[0] == 200
+
+
+def test_someone_elses_photo_cannot_be_used(team):
+    media_id = _photo(team, team.admin)
+    status, out = team.call("POST", "/api/posts", team.user, {"text": "x", "media": [media_id]})
+    assert status == 400 and "not found" in out["error"]
+
+
+def test_a_facebook_refusal_is_kept_and_can_be_tried_again(team):
+    team.fb.fail = "(#200) The user hasn't authorized the application to perform this action"
+    status, out = team.call("POST", "/api/posts", team.admin, {"text": "Hello"})
+    assert status == 502 and "Facebook said" in out["error"] and out["post"]["status"] == "failed"
+    team.fb.fail = ""
+    status, again = team.call("POST", f"/api/posts/{out['post']['id']}/approve", team.admin)
+    assert status == 200 and again["status"] == "hidden" and "error" not in again
+
+
+def test_a_post_needs_words_or_a_photo(team):
+    assert team.call("POST", "/api/posts", team.admin, {"text": "  "})[0] == 400
+    assert team.call("POST", "/api/posts", team.admin, {"text": "x" * 5001})[0] == 400
+
+
+class FakeClaude:
+    def __init__(self, text=None, stop="end_turn", fail=False):
+        self.requests, self.fail = [], fail
+        self.text = text if text is not None else json.dumps({"suggestions": [
+            {"label": "Full showcase", "text": "❄️🩷 Frosted in pink! 🩷❄️\n#TheLookingGlass"},
+            {"label": "Short", "text": "Pink perfection by our Sav! 😍"},
+            {"label": "Question", "text": "Pink or red for Christmas? 👀"},
+            {"label": "Extra", "text": "dropped"}]})
+        self.stop = stop
+        outer = self
+
+        class Messages:
+            def create(self, **kw):
+                outer.requests.append(kw)
+                if outer.fail:
+                    raise RuntimeError("boom")
+                block = type("B", (), {"type": "text", "text": outer.text})()
+                return type("R", (), {"stop_reason": outer.stop, "content": [block]})()
+
+        self.beta = type("Beta", (), {"messages": Messages()})()
+
+
+def test_the_writer_runs_in_the_background_and_gives_three(team):
+    media_id = _photo(team, team.admin)
+    status, out = team.call("POST", "/api/posts/suggest", team.admin, {"brief": "nails, xmas style post please", "artist": "Sav", "media": [media_id]})
+    assert status == 202 and team.jobs == [{"tlg_job": "suggest", "job_id": out["job"]}]
+    assert team.call("GET", f"/api/posts/suggest/{out['job']}", team.admin)[1]["status"] == "working"
+    claude = FakeClaude()
+    handler.lambda_handler(team.jobs[0], store=team.store, bucket=team.bucket, writer_client=claude)
+    status, done = team.call("GET", f"/api/posts/suggest/{out['job']}", team.admin)
+    assert done["status"] == "done" and [s["label"] for s in done["suggestions"]] == ["Full showcase", "Short", "Question"]
+    sent = claude.requests[0]
+    content = sent["messages"][0]["content"]
+    assert any(b["type"] == "image" and b["source"]["media_type"] == "image/jpeg" for b in content)
+    assert "Brief: nails, xmas style post please" in content[-1]["text"] and "Princess Savina" in content[-1]["text"]
+    assert "Frosted in pink" in sent["system"][0]["text"]  # the Page's own posts are the examples
+    assert sent["output_config"]["format"]["type"] == "json_schema"
+    # Only the person who asked can read the job.
+    assert team.call("GET", f"/api/posts/suggest/{out['job']}", team.user)[0] == 404
+
+
+def test_the_writer_says_why_when_it_fails(team):
+    _, out = team.call("POST", "/api/posts/suggest", team.user, {"brief": "hair, blonde"})
+    handler.lambda_handler(team.jobs[0], store=team.store, bucket=team.bucket, writer_client=FakeClaude(fail=True))
+    done = team.call("GET", f"/api/posts/suggest/{out['job']}", team.user)[1]
+    assert done["status"] == "failed" and "Try again" in done["error"]
+    assert team.call("POST", "/api/posts/suggest", team.user, {"brief": " "})[0] == 400
+
+
+def test_a_rework_sends_the_draft_and_the_change():
+    blocks = writer.user_content("nails", "", [], draft="Old post", change="shorter")
+    text = blocks[-1]["text"]
+    assert "Earlier draft:\nOld post" in text and "Change wanted: shorter" in text and "credit 'our team'" in text
+    assert not any(b["type"] == "image" for b in blocks)
+
+
+def test_setup_writes_the_posting_token():
+    held, changed = setup.merge({"vapid_private_key": "k", "vapid_public_key": "p"}, {"POSTS_PAGE_TOKEN": "T", "POSTS_PAGE_ID": "625"})
+    assert held["posts_page_token"] == "T" and held["posts_page_id"] == "625" and changed == ["posts_page_token", "posts_page_id"]

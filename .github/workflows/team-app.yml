@@ -12,6 +12,8 @@ name: Team app
 #              TLG_TEAM_META_APP_ID          (the Meta app the team sign in through)
 #              TLG_TEAM_META_LOGIN_CONFIG_ID (optional: Facebook Login for Business configuration id)
 #   secrets:   TLG_TEAM_META_APP_SECRET      (that Meta app's secret)
+#              TLG_POSTS_META_TOKEN          (stage 2: the "TLG Posts" system user's token, posting only)
+#              ANTHROPIC_AWS_WORKSPACE_ID    (the bot's Claude workspace, for the AI post writer)
 #   Also uses AWS_ROLE_ARN and OWNER_EMAIL like the other workflows.
 
 on:
@@ -24,6 +26,8 @@ on:
       - "tests/test_team_app.py"
       - "scripts/team_app_setup.py"
       - "scripts/build_lambda.sh"
+      - "persona/post-style.md"
+      - "persona/facebook-posts.json"
       - ".github/workflows/team-app.yml"
   pull_request:
     branches: [main]
@@ -53,7 +57,7 @@ jobs:
       - run: pip install -r src/requirements.txt -r src/team_app/requirements.txt -r requirements-dev.txt
       - run: python -m pytest -q tests/test_team_app.py
       - name: App JavaScript parses
-        run: node --check team-app/web/app.js && node --check team-app/web/sw.js && node --check team-app/web/install.js
+        run: node --check team-app/web/app.js && node --check team-app/web/posts.js && node --check team-app/web/sw.js && node --check team-app/web/install.js
       - name: Manifest is valid JSON
         run: python -c "import json; json.load(open('team-app/web/manifest.webmanifest')); print('manifest ok')"
 
@@ -70,6 +74,7 @@ jobs:
       TF_VAR_owner_email: ${{ vars.OWNER_EMAIL || '' }}
       TF_VAR_team_domain: ${{ vars.TLG_TEAM_DOMAIN || 'team.tlg-beauty.co.uk' }}
       TF_VAR_team_domain_ready: ${{ vars.TLG_TEAM_DOMAIN_READY || 'false' }}
+      TF_VAR_anthropic_aws_workspace_id: ${{ secrets.ANTHROPIC_AWS_WORKSPACE_ID || '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -131,6 +136,8 @@ jobs:
           META_APP_ID: ${{ vars.TLG_TEAM_META_APP_ID }}
           META_APP_SECRET: ${{ secrets.TLG_TEAM_META_APP_SECRET }}
           META_LOGIN_CONFIG_ID: ${{ vars.TLG_TEAM_META_LOGIN_CONFIG_ID }}
+          POSTS_PAGE_TOKEN: ${{ secrets.TLG_POSTS_META_TOKEN }}
+          POSTS_PAGE_ID: ${{ vars.TLG_POSTS_PAGE_ID || '625244944014434' }}
         run: |
           pip install --quiet boto3 cryptography
           python ../../scripts/team_app_setup.py --secret-arn "$(terraform output -raw team_secret_arn)"

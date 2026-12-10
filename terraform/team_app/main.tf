@@ -94,6 +94,42 @@ resource "aws_s3_bucket_policy" "site" {
   policy = data.aws_iam_policy_document.site_bucket.json
 }
 
+# Photos for posts (stage 2), served at /media/* by the same distribution.
+# Kept apart from the site bucket because the deploy syncs that one with --delete.
+resource "aws_s3_bucket" "media" {
+  bucket = "${local.name}-team-app-media-${data.aws_caller_identity.current.account_id}"
+}
+
+resource "aws_s3_bucket_public_access_block" "media" {
+  bucket                  = aws_s3_bucket.media.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+data "aws_iam_policy_document" "media_bucket" {
+  statement {
+    sid       = "CloudFrontRead"
+    actions   = ["s3:GetObject"]
+    resources = ["${aws_s3_bucket.media.arn}/media/*"]
+    principals {
+      type        = "Service"
+      identifiers = ["cloudfront.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "AWS:SourceArn"
+      values   = [aws_cloudfront_distribution.site.arn]
+    }
+  }
+}
+
+resource "aws_s3_bucket_policy" "media" {
+  bucket = aws_s3_bucket.media.id
+  policy = data.aws_iam_policy_document.media_bucket.json
+}
+
 resource "aws_acm_certificate" "site" {
   count             = local.has_domain ? 1 : 0
   provider          = aws.us_east_1
@@ -128,6 +164,12 @@ resource "aws_cloudfront_distribution" "site" {
   origin {
     domain_name              = aws_s3_bucket.site.bucket_regional_domain_name
     origin_id                = "site"
+    origin_access_control_id = aws_cloudfront_origin_access_control.site.id
+  }
+
+  origin {
+    domain_name              = aws_s3_bucket.media.bucket_regional_domain_name
+    origin_id                = "media"
     origin_access_control_id = aws_cloudfront_origin_access_control.site.id
   }
 
@@ -169,6 +211,17 @@ resource "aws_cloudfront_distribution" "site" {
     compress                 = true
     cache_policy_id          = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad" # CachingDisabled
     origin_request_policy_id = "b689b0a8-53d0-40ab-baf2-68738e2966ac" # AllViewerExceptHostHeader
+  }
+
+  ordered_cache_behavior {
+    path_pattern               = "/media/*"
+    target_origin_id           = "media"
+    viewer_protocol_policy     = "redirect-to-https"
+    allowed_methods            = ["GET", "HEAD"]
+    cached_methods             = ["GET", "HEAD"]
+    compress                   = true
+    cache_policy_id            = "658327ea-f89d-4fab-a63d-7e88639e58f6" # CachingOptimized
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.site.id
   }
 
   restrictions {
@@ -224,7 +277,7 @@ resource "aws_cloudfront_response_headers_policy" "site" {
       override        = true
     }
     content_security_policy {
-      content_security_policy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+      content_security_policy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
       override                = true
     }
   }
@@ -331,6 +384,35 @@ data "aws_iam_policy_document" "api" {
     actions   = ["ssm:GetParameter"]
     resources = ["arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter${local.site_url_param}"]
   }
+  statement {
+    sid       = "Media"
+    actions   = ["s3:PutObject", "s3:GetObject"]
+    resources = ["${aws_s3_bucket.media.arn}/media/*"]
+  }
+  # The AI writer runs as a background call of this same function. Named, not
+  # referenced, to keep the role policy out of a cycle with the function.
+  statement {
+    sid       = "SelfInvoke"
+    actions   = ["lambda:InvokeFunction"]
+    resources = ["arn:aws:lambda:${var.aws_region}:${data.aws_caller_identity.current.account_id}:function:${local.name}-team-app-api"]
+  }
+  # Claude Platform on AWS, the same two grants as the bot (terraform/main.tf).
+  dynamic "statement" {
+    for_each = var.anthropic_aws_workspace_id == "" ? [] : [1]
+    content {
+      sid       = "Claude"
+      actions   = ["aws-external-anthropic:CreateInference"]
+      resources = ["arn:aws:aws-external-anthropic:${var.aws_region}:${data.aws_caller_identity.current.account_id}:workspace/${var.anthropic_aws_workspace_id}"]
+    }
+  }
+  dynamic "statement" {
+    for_each = var.anthropic_aws_workspace_id == "" ? [] : [1]
+    content {
+      sid       = "ClaudeWebIdentityToken"
+      actions   = ["sts:GetWebIdentityToken", "sts:TagGetWebIdentityToken"]
+      resources = ["arn:aws:sts::${data.aws_caller_identity.current.account_id}:self"]
+    }
+  }
 }
 
 resource "aws_iam_role_policy" "api" {
@@ -347,8 +429,8 @@ resource "aws_lambda_function" "api" {
   handler          = "team_app.handler.lambda_handler"
   filename         = data.archive_file.team_app.output_path
   source_code_hash = data.archive_file.team_app.output_base64sha256
-  timeout          = 15
-  memory_size      = 256
+  timeout          = 120 # the API itself is cut at 30 s; the AI writer runs as a background self-invoke
+  memory_size      = 512
   architectures    = ["arm64"]
 
   environment {
@@ -356,7 +438,12 @@ resource "aws_lambda_function" "api" {
       TABLE_NAME      = aws_dynamodb_table.team.name
       TEAM_SECRET_ARN = aws_secretsmanager_secret.team.arn
       SITE_URL_PARAM  = local.site_url_param
-      LOG_LEVEL       = "INFO"
+      MEDIA_BUCKET    = aws_s3_bucket.media.id
+      POSTS_PAGE_ID   = var.posts_page_id
+      POSTS_MODEL     = var.posts_model
+
+      ANTHROPIC_AWS_WORKSPACE_ID = var.anthropic_aws_workspace_id
+      LOG_LEVEL                  = "INFO"
     }
   }
 

@@ -14,6 +14,7 @@ through the site's own CloudFront so the session cookie is first-party.
     POST /api/push/test             a test notification to my own devices
     GET  /api/team                  admins: everyone who has signed in
     POST /api/team/{fb_id}          admins: {"role": "admin"|"user"} and/or {"status": "active"|"removed"}
+    /api/media, /api/posts...       posts with photos, the AI writer, approvals: see posts.py
 
 Who gets in: the first person ever to sign in becomes an admin (the owner,
 straight after the first deploy); everyone after that waits as "pending"
@@ -33,7 +34,7 @@ import secrets
 import time
 from urllib.parse import quote
 
-from . import auth, categories, push
+from . import auth, categories, media, posts, push
 from .config import secret, site_url
 from .store import SESSION_DAYS, Store, now_iso
 
@@ -100,18 +101,34 @@ def _public(item: dict | None) -> dict | None:
     return None if item is None else {k: v for k, v in item.items() if k not in PRIVATE}
 
 
-def lambda_handler(event: dict, context=None, store: Store | None = None, http=None, send=None, wait=None) -> dict:
+def lambda_handler(event: dict, context=None, store: Store | None = None, http=None, send=None, wait=None,
+                   bucket=None, invoke=None, writer_client=None) -> dict:
+    store = store or Store()
+    if event.get("tlg_job") == "suggest":  # the AI writer, invoked by this function itself (posts.start_suggest)
+        posts.run_suggest(str(event.get("job_id", "")), store, bucket or media.Bucket(), client=writer_client)
+        return {"ok": True}
     method = event.get("requestContext", {}).get("http", {}).get("method", "GET")
     path = (event.get("rawPath") or "/").rstrip("/") or "/"
-    store = store or Store()
+    deps = {"bucket": bucket, "invoke": invoke or _self_invoke(context)}
     try:
-        return route(event, method, path, store, http, send, wait)
+        return route(event, method, path, store, http, send, wait, deps)
     except Exception:  # noqa: BLE001 - one bad request must not leak a stack trace
         log.exception("Request failed: %s %s", method, path)
         return _json(500, {"error": "something went wrong"})
 
 
-def route(event, method, path, store, http, send, wait=None):
+def _self_invoke(context):
+    """Start a background run of this same function (the AI writer outlasts the API's 30 s)."""
+    def invoke(payload: dict) -> None:
+        import boto3
+
+        name = getattr(context, "invoked_function_arn", "") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME", "")
+        boto3.client("lambda").invoke(FunctionName=name, InvocationType="Event", Payload=json.dumps(payload).encode())
+    return invoke
+
+
+def route(event, method, path, store, http, send, wait=None, deps=None):
+    deps = deps or {}
     if path == "/api/auth/login" and method == "GET":
         return login()
     if path == "/api/auth/callback" and method == "GET":
@@ -159,6 +176,9 @@ def route(event, method, path, store, http, send, wait=None):
     if path == "/api/push/test" and method == "POST":
         return test_push(member, store, send)
 
+    if path == "/api/media" or path.startswith("/api/posts"):
+        return post_routes(event, method, path, member, store, http, send, deps)
+
     if path == "/api/team" and method == "GET":
         if member.get("role") != "admin":
             return _json(403, {"error": "admins only"})
@@ -168,6 +188,33 @@ def route(event, method, path, store, http, send, wait=None):
             return _json(403, {"error": "admins only"})
         return update_member(path.rsplit("/", 1)[1], _body(event), member, store)
 
+    return _json(404, {"error": "no such route"})
+
+
+def post_routes(event, method, path, member, store, http, send, deps) -> dict:
+    bucket = deps.get("bucket") or media.Bucket()
+    admin = member.get("role") == "admin"
+    parts = path.split("/")[3:]  # after /api/posts
+    if path == "/api/media" and method == "POST":
+        return _json(*posts.upload(_body(event), member, store, bucket))
+    if path == "/api/posts" and method == "GET":
+        return _json(*posts.list_posts(event.get("queryStringParameters") or {}, member, store))
+    if path == "/api/posts" and method == "POST":
+        return _json(*posts.create(_body(event), member, store, bucket, http, send))
+    if parts == ["suggest"] and method == "POST":
+        return _json(*posts.start_suggest(_body(event), member, store, deps["invoke"]))
+    if len(parts) == 2 and parts[0] == "suggest" and method == "GET":
+        return _json(*posts.get_suggest(parts[1], member, store))
+    if len(parts) == 1 and method == "GET":
+        return _json(*posts.get_post(parts[0], member, store))
+    if len(parts) == 2 and method == "POST" and parts[1] in ("approve", "reject", "visible"):
+        if not admin:
+            return _json(403, {"error": "admins only"})
+        if parts[1] == "approve":
+            return _json(*posts.approve(parts[0], _body(event), member, store, bucket, http, send))
+        if parts[1] == "reject":
+            return _json(*posts.reject(parts[0], _body(event), member, store, send))
+        return _json(*posts.make_visible(parts[0], member, store, http))
     return _json(404, {"error": "no such route"})
 
 

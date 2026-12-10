@@ -2,9 +2,10 @@
 
 Plan job 22. A home-screen web app for the team: the bot's hand-overs arrive
 as phone notifications, filtered by the categories each person ticks, and
-everyone signs in with Facebook. Stage 1 (this) is hand-overs, sign-in,
-preferences and the admin/user roles. Stage 2 (posts and boosted adverts
-with an approval queue) is agreed in `docs/plan.md` job 22 and not built.
+everyone signs in with Facebook. Stage 1 is hand-overs, sign-in,
+preferences and the admin/user roles. Stage 2 (built 2026-12-10, see
+"Posts" below) is posts to the Facebook page with an AI writer and an
+approval queue. Boosted adverts are agreed in `docs/plan.md` job 22 and not built.
 
 ## How it fits together
 
@@ -53,14 +54,14 @@ phone (home-screen app) ──► CloudFront ── /* ──► S3 (team-app/we
 
 ### 1. A Meta app for the login
 
-In developers.facebook.com, create a new app **"TLG Team"** of type
-**Business**, owned by TLG's Business Manager. Business type because stage 2
-(posts and adverts) needs the Marketing API, which only Business apps get.
+Done 2026-12-10: app **"TLG Team"**, id 1527737495914588, in the Danny Cooke
+business portfolio, Development mode. It uses the standard **Facebook Login**
+use case, not Login for Business: Meta will not put Facebook Login on the
+same app as the Pages or Marketing API use cases, so posting has its own app
+("TLG Posts", below) and adverts will too. No configuration id is needed.
 
-1. Add **Facebook Login for Business**. Create a configuration with a
-   **User access token** and only `public_profile`. Note its
-   **configuration id**.
-2. Under Facebook Login for Business > Settings, add the redirect URI the
+1. Use case: "Authenticate and request data from users with Facebook Login".
+2. Under Facebook Login > Settings, add the redirect URI the
    workflow prints (`terraform output facebook_redirect_uri`, i.e.
    `https://<site>/api/auth/callback`). Add the custom-domain one too once
    the domain is live.
@@ -78,8 +79,11 @@ In developers.facebook.com, create a new app **"TLG Team"** of type
 |---|---|---|
 | `TLG_TEAM_ENABLED` | variable | `true` (anything else: plan only) |
 | `TLG_TEAM_META_APP_ID` | variable | the App ID |
-| `TLG_TEAM_META_LOGIN_CONFIG_ID` | variable | the Login for Business configuration id |
+| `TLG_TEAM_META_LOGIN_CONFIG_ID` | variable | leave unset (only for a Login for Business configuration) |
 | `TLG_TEAM_META_APP_SECRET` | secret | the App secret |
+| `TLG_POSTS_META_TOKEN` | secret | stage 2: the "TLG Posts" system user's token (see Posts) |
+| `TLG_POSTS_PAGE_ID` | variable | leave unset: defaults to The Looking Glass page, 625244944014434 |
+| `ANTHROPIC_AWS_WORKSPACE_ID` | secret | already there for the bot; the AI writer uses the same workspace |
 | `TLG_TEAM_DOMAIN` | variable | leave unset: the workflow defaults to `team.tlg-beauty.co.uk` |
 | `TLG_TEAM_DOMAIN_READY` | variable | `true` once both DNS records exist |
 
@@ -133,6 +137,53 @@ Then, in the app: log in, Settings > **Turn on notifications**, allow.
   ticked, and not on one without (`tlg-prod-team-app-ingest` logs
   `Escalation <id> (<area>, <kind>): {'sent': n, ...}`).
 - Telegram still gets the same one-liner (unchanged, trial runs alongside).
+
+## Posts (stage 2)
+
+The **Posts** tab: write a post with photos, get help from the AI writer, and
+post it to The Looking Glass Shrewsbury Facebook page.
+
+- **Photos:** up to 10. The phone shrinks each to 2048 px JPEG before upload
+  (`/api/media`); they live in the media bucket and CloudFront serves them at
+  `/media/<id>.jpg`. The site bucket is not used: its deploy deletes unknown files.
+- **AI writer:** "nails, xmas style post please", pick whose work it is, and
+  it gives three suggestions (full showcase, short, different angle) from the
+  photos and the brief. "Use this one" fills the post text; "Rework it" takes
+  a change ("shorter", "add £5 off") and rewrites. The voice is
+  `persona/post-style.md` and the examples are the Page's own 165 posts in
+  `persona/facebook-posts.json` (both copied into the bundle by
+  `scripts/build_lambda.sh`). Claude Opus via the bot's Claude Platform on AWS
+  workspace (`src/team_app/writer.py`). It never invents prices, dates or
+  availability. A run takes 20 to 40 s, longer than the API's 30 s limit, so
+  `/api/posts/suggest` starts a background run of the same Lambda and the app
+  asks every 2.5 s until it is done.
+- **Visible to the public:** off by default. Off makes an **unpublished** Page
+  post: on the Page, hidden from the public, seen by Page admins ("Open on
+  Facebook" works for them). **Make it visible** publishes that same post later.
+- **Who posts:** admins (Danny, Jess, Carmen) post straight away. Users
+  (Lori-Dee, Sophie) send for approval: admins get a notification, can edit the
+  text and the Visible switch, then **Approve and post** or **Turn it down** with
+  a note; the author is told either way.
+- **Facebook only.** Instagram cannot hide a post and is not set up: the
+  system user has no Instagram asset and the token lacks `instagram_content_publish`.
+- **If Facebook refuses,** the post is kept as "Facebook refused it" with
+  Meta's message; an admin can **Try again**.
+
+### The posting token (done 2026-12-10)
+
+Separate from the bot's on purpose, so revoking one never stops the other.
+
+- Meta app **"TLG Posts"**, id 2104433230202457, use case "Manage everything on
+  your Page", Danny Cooke business portfolio.
+- System user **"TLG Posts"** (61597134343779, Employee), assets: the Page
+  (Content, Insights) and the TLG Posts app (Develop, View insights, Test).
+- Token: never expires; `pages_manage_posts`, `pages_read_engagement`,
+  `pages_show_list`, `read_insights`. Stored only as GitHub secret
+  `TLG_POSTS_META_TOKEN`; the workflow copies it into the team app secret
+  (`posts_page_token`). The API swaps it for the Page's own token.
+- To replace it: Business settings > System users > TLG Posts > Generate token
+  with the same app and permissions, update the GitHub secret, run the workflow.
+  "Revoke tokens" there revokes every token of that system user.
 
 ## Turning Telegram off later
 

@@ -7,6 +7,9 @@
     SESSION#<hash>      SESSION             fb id, expires; `ttl` deletes it
     ESC#<id>            ESC                 one escalation; GSI1PK=ESC, GSI1SK=<received>#<id>; `ttl`
     META                BOOTSTRAP           exists once the first person has signed in
+    POST#<id>           POST                one Facebook post (stage 2); GSI1PK=POST, GSI1SK=<created>#<id>
+    MEDIA#<id>          MEDIA               one uploaded photo: owner, S3 key (bytes live in the media bucket)
+    JOB#<id>            JOB                 one AI-writer run (posts.run_suggest); `ttl` deletes it after a day
 
 Session tokens are stored as their SHA-256, never as sent.
 """
@@ -152,3 +155,35 @@ class Store:
             cond = cond & Key("GSI1SK").lt(before)
         page = self.table.query(IndexName="GSI1", KeyConditionExpression=cond, ScanIndexForward=False, Limit=limit)
         return page.get("Items", [])
+
+    # -- posts (stage 2) ----------------------------------------------------
+
+    def put_post(self, post: dict) -> dict:
+        item = {**post, "PK": f"POST#{post['id']}", "SK": "POST", "GSI1PK": "POST",
+                "GSI1SK": f"{post['created_at']}#{post['id']}"}
+        self.table.put_item(Item=item)
+        return item
+
+    def post(self, post_id: str) -> dict | None:
+        return self.table.get_item(Key={"PK": f"POST#{post_id}", "SK": "POST"}).get("Item")
+
+    def posts(self, limit: int = 50, before: str = "") -> list[dict]:
+        from boto3.dynamodb.conditions import Key
+
+        cond = Key("GSI1PK").eq("POST")
+        if before:
+            cond = cond & Key("GSI1SK").lt(before)
+        page = self.table.query(IndexName="GSI1", KeyConditionExpression=cond, ScanIndexForward=False, Limit=limit)
+        return page.get("Items", [])
+
+    def put_media(self, media: dict) -> None:
+        self.table.put_item(Item={**media, "PK": f"MEDIA#{media['id']}", "SK": "MEDIA"})
+
+    def media(self, media_id: str) -> dict | None:
+        return self.table.get_item(Key={"PK": f"MEDIA#{media_id}", "SK": "MEDIA"}).get("Item")
+
+    def put_job(self, job: dict) -> None:
+        self.table.put_item(Item={**job, "PK": f"JOB#{job['id']}", "SK": "JOB", "ttl": int(time.time()) + 86400})
+
+    def job(self, job_id: str) -> dict | None:
+        return self.table.get_item(Key={"PK": f"JOB#{job_id}", "SK": "JOB"}).get("Item")

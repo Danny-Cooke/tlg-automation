@@ -5,6 +5,7 @@ TEAM_SECRET_ARN holds JSON written by scripts/team_app_setup.py:
     meta_login_config_id           optional: a "Facebook Login for Business" configuration id;
                                    when empty the plain Facebook Login dialog is used
     vapid_private_key, vapid_public_key
+    posts_page_token, posts_page_id   stage 2: the "TLG Posts" system user's token and the Page
 SITE_URL_PARAM names the SSM parameter holding the site's https origin
 (Terraform writes it; the Lambda cannot be told directly without a cycle
 through CloudFront).

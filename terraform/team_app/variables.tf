@@ -44,3 +44,25 @@ variable "escalation_topic_name" {
   type        = string
   default     = ""
 }
+
+# ---------------------------------------------------------------------------
+# Stage 2: posts to the Facebook Page with the AI writer.
+# ---------------------------------------------------------------------------
+
+variable "posts_page_id" {
+  description = "The Facebook Page posts go to: The Looking Glass Shrewsbury (same id as meta_page_id in terraform/salon.auto.tfvars)."
+  type        = string
+  default     = "625244944014434"
+}
+
+variable "anthropic_aws_workspace_id" {
+  description = "Claude Platform on AWS workspace id, the bot's (GitHub secret ANTHROPIC_AWS_WORKSPACE_ID). Empty: the AI writer cannot call Claude."
+  type        = string
+  default     = ""
+}
+
+variable "posts_model" {
+  description = "Model the AI post writer uses. Opus, as for the bot: the user prefers its writing."
+  type        = string
+  default     = "claude-opus-5-5"
+}

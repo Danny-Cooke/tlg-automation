@@ -1,4 +1,5 @@
-// TLG Team: the bot's hand-overs, notifications by category, Facebook sign-in.
+// TLG Team: the bot's hand-overs, notifications by category, Facebook sign-in,
+// and posts to the Facebook page (posts.js).
 // Plain JS, hash routes, no build step. The API is on the same site under
 // /api, so the session cookie is first-party and HttpOnly; this script never
 // sees it. Everything from the API that a client typed is escaped before it
@@ -11,6 +12,7 @@
   const who = document.getElementById("who");
   const teamTab = document.getElementById("tab-team");
   let me = null;
+  let postsUI = null; // posts.js, made once we know who is signed in
   let listMode = localStorage.getItem("tlg.listMode") || "mine";
 
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -258,7 +260,7 @@
         </div>`}
       </div>`).join("");
     view.innerHTML = `<h1>Team</h1>
-      <p class="small">Everyone who has logged in. New people wait here until an admin lets them in. Admins can approve posts and adverts (coming next).</p>
+      <p class="small">Everyone who has logged in. New people wait here until an admin lets them in. Admins approve Lori-Dee's and Sophie's posts.</p>
       <div id="teammsg"></div>${rows}`;
     view.querySelectorAll(".member[data-id]").forEach((row) => {
       const id = row.dataset.id;
@@ -291,6 +293,12 @@
     teamTab.hidden = me.role !== "admin";
     who.textContent = me.name.split(" ")[0];
     if (path.startsWith("/e/")) return detailView(decodeURIComponent(path.slice(3)));
+    if (path === "/posts" || path.startsWith("/posts/")) {
+      postsUI = postsUI || window.TLGPosts({ api, esc, when, setTab, view, me: () => me });
+      if (path === "/posts") return postsUI.list();
+      if (path === "/posts/new") return postsUI.compose();
+      return postsUI.detail(decodeURIComponent(path.slice(7)));
+    }
     if (path === "/settings") return settingsView();
     if (path === "/team") return teamView();
     return listView();
