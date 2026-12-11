@@ -435,12 +435,15 @@ resource "aws_lambda_function" "api" {
 
   environment {
     variables = {
-      TABLE_NAME      = aws_dynamodb_table.team.name
-      TEAM_SECRET_ARN = aws_secretsmanager_secret.team.arn
-      SITE_URL_PARAM  = local.site_url_param
-      MEDIA_BUCKET    = aws_s3_bucket.media.id
-      POSTS_PAGE_ID   = var.posts_page_id
-      POSTS_MODEL     = var.posts_model
+      TABLE_NAME         = aws_dynamodb_table.team.name
+      TEAM_SECRET_ARN    = aws_secretsmanager_secret.team.arn
+      SITE_URL_PARAM     = local.site_url_param
+      MEDIA_BUCKET       = aws_s3_bucket.media.id
+      POSTS_PAGE_ID      = var.posts_page_id
+      POSTS_MODEL        = var.posts_model
+      POSTS_AD_ACCOUNT   = var.posts_ad_account
+      POSTS_INSTAGRAM_ID = var.posts_instagram_id
+      POSTS_SALON_LATLNG = var.posts_salon_latlng
 
       ANTHROPIC_AWS_WORKSPACE_ID = var.anthropic_aws_workspace_id
       LOG_LEVEL                  = "INFO"

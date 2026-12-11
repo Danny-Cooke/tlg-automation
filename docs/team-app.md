@@ -5,7 +5,8 @@ as phone notifications, filtered by the categories each person ticks, and
 everyone signs in with Facebook. Stage 1 is hand-overs, sign-in,
 preferences and the admin/user roles. Stage 2 (built 2026-12-10, see
 "Posts" below) is posts to the Facebook page with an AI writer and an
-approval queue. Boosted adverts are agreed in `docs/plan.md` job 22 and not built.
+approval queue; boosting posts as paid adverts on Facebook and Instagram was
+added the same day ("Adverts" below).
 
 ## How it fits together
 
@@ -160,12 +161,21 @@ post it to The Looking Glass Shrewsbury Facebook page.
 - **Visible to the public:** off by default. Off makes an **unpublished** Page
   post: on the Page, hidden from the public, seen by Page admins ("Open on
   Facebook" works for them). **Make it visible** publishes that same post later.
-- **Who posts:** admins (Danny, Jess, Carmen) post straight away. Users
-  (Lori-Dee, Sophie) send for approval: admins get a notification, can edit the
-  text and the Visible switch, then **Approve and post** or **Turn it down** with
-  a note; the author is told either way.
-- **Facebook only.** Instagram cannot hide a post and is not set up: the
-  system user has no Instagram asset and the token lacks `instagram_content_publish`.
+- **Who posts (changed 2026-12-11):** everyone posts straight away. Before a
+  post goes on, the **checker** (Claude, `src/team_app/checker.py`, about
+  10-20 s in the background) looks at the photos and text for real copyright
+  or Meta-policy risks only: someone else's photo or watermark, brand logos
+  as the main image, song lyrics, before/after body shaming, medical claims,
+  Botox promoted to the public, nudity, share-to-win giveaways, a client's
+  personal details. Nothing found: no extra screen. A **warning**: one short
+  note, **Change it** or **Post anyway**. A **serious** finding on Lori-Dee's or
+  Sophie's post holds it ("Held for a check"): admins get a notification, can
+  edit the text and Visible switch, then **Approve and post** or **Turn it
+  down** with a note; the author is told either way. Admins only get the note.
+  If the checker is down, the post goes on unchecked. A user's post must
+  carry a check of exactly its words and photos (the server enforces it).
+- **Posts go on Facebook only.** Instagram cannot hide a post, and posting
+  there needs `instagram_content_publish`. Adverts do show on Instagram (below).
 - **If Facebook refuses,** the post is kept as "Facebook refused it" with
   Meta's message; an admin can **Try again**.
 
@@ -184,6 +194,60 @@ Separate from the bot's on purpose, so revoking one never stops the other.
 - To replace it: Business settings > System users > TLG Posts > Generate token
   with the same app and permissions, update the GitHub secret, run the workflow.
   "Revoke tokens" there revokes every token of that system user.
+
+## Adverts: boosting a post (built 2026-12-10)
+
+Tick **Boost it** on a new post, or open any post that is on Facebook
+(visible or hidden) and tap **Boost this post** / **Boost again** (which
+copies the last boost's settings). Code: `src/team_app/ads.py` (Meta calls),
+boost endpoints in `posts.py`, the editor in `team-app/web/posts.js`.
+
+- **Budget and days:** the app shows the daily amount (total / days) and the
+  end date. £50 per boost at most, for everyone; Meta wants about £1 a day.
+  Meta gets it as a lifetime budget, so it never spends more than the total.
+- **Goal:** "Likes, comments and shares" (engagement) or "Seen by as many
+  people as possible" (reach). Website or message goals need a link or
+  message button on the post, which a photo post lacks; not offered.
+- **Where:** a pin on the salon with a 1-25 mile slider, plus towns (alone or
+  +10/15/25/50 miles), postcode areas (SY3) and counties from Meta's own
+  place search. **Who:** ages 18-65+, gender, interests from Meta's list.
+  Advantage+ audience is off, so Meta keeps to what was picked.
+- **Facebook and Instagram** (@lookingglassbeautysalons) by default; untick
+  for Facebook only. A hidden post can be boosted: it runs as a sponsored
+  post without showing on the Page timeline.
+- **Reach estimate** from Meta updates as the settings change.
+- **Who boosts (changed 2026-12-11):** everyone, straight away, no
+  approvals. Lori-Dee and Sophie each have a **£60 advert limit** (admins have
+  none; default `AD_LIMIT_PENCE` in `posts.py`, or `ad_limit_pence` on a
+  member). A boost's whole budget comes off the limit when it starts; a boost
+  that would go over is refused, with what is left. When someone runs out,
+  admins get a notification. Once she has paid, an admin taps **Paid: reset
+  to £0** on the Team page; the last reset (who, when, how much) shows there.
+  Stopping an advert early gives back what Meta did not spend. A boost on a
+  held post starts when an admin approves the post (from the asker's limit);
+  the admin can approve the post without it.
+- **Each boost is kept on its post** in the Posts tab: status (Facebook is
+  checking it / running / finished / stopped / turned down by Facebook),
+  dates, settings and results (spent, people reached, likes/comments/shares,
+  clicks), read from Meta when the post is opened, at most every 5 minutes.
+- **Stop this advert now** (the person who started it, or an admin) pauses the campaign.
+- **If Meta refuses,** whatever was made is deleted, nothing comes off the
+  limit, Meta's reason is shown and whoever started it (or an admin) can
+  **Try the boost again**.
+
+Meta set-up (done 2026-12-10, in the "Danny Cooke" business portfolio):
+
+- Ad account **Tlg beauty limited Ad account** `act_1258678249237825`, GBP,
+  London time, card MasterCard ending 5886. Every boost is charged to it.
+- TLG Posts system user: ad account (Manage campaigns), Page (Content, Ads,
+  Insights), Instagram profile (Ads, Insights).
+- TLG Posts app: "Create & manage ads with Marketing API" use case added.
+- Token regenerated with `ads_management`, `ads_read`, `pages_manage_ads`
+  added to the four posting permissions; still never expires; GitHub secret
+  `TLG_POSTS_META_TOKEN` replaced.
+- Lambda settings (Terraform defaults): `posts_ad_account`,
+  `posts_instagram_id` (17841402024851523), `posts_salon_latlng`
+  (4a Roushill, SY1 1PQ).
 
 ## Turning Telegram off later
 

@@ -14,7 +14,8 @@ through the site's own CloudFront so the session cookie is first-party.
     POST /api/push/test             a test notification to my own devices
     GET  /api/team                  admins: everyone who has signed in
     POST /api/team/{fb_id}          admins: {"role": "admin"|"user"} and/or {"status": "active"|"removed"}
-    /api/media, /api/posts...       posts with photos, the AI writer, approvals: see posts.py
+    /api/media, /api/posts...       posts with photos, the AI writer, approvals, boosts: see posts.py
+    /api/ads/search, /api/ads/estimate   advert targeting help: see posts.py, ads.py
 
 Who gets in: the first person ever to sign in becomes an admin (the owner,
 straight after the first deploy); everyone after that waits as "pending"
@@ -107,6 +108,9 @@ def lambda_handler(event: dict, context=None, store: Store | None = None, http=N
     if event.get("tlg_job") == "suggest":  # the AI writer, invoked by this function itself (posts.start_suggest)
         posts.run_suggest(str(event.get("job_id", "")), store, bucket or media.Bucket(), client=writer_client)
         return {"ok": True}
+    if event.get("tlg_job") == "check":  # the content checker, invoked the same way (posts.start_check)
+        posts.run_check(str(event.get("job_id", "")), store, bucket or media.Bucket(), client=writer_client)
+        return {"ok": True}
     method = event.get("requestContext", {}).get("http", {}).get("method", "GET")
     path = (event.get("rawPath") or "/").rstrip("/") or "/"
     deps = {"bucket": bucket, "invoke": invoke or _self_invoke(context)}
@@ -176,13 +180,17 @@ def route(event, method, path, store, http, send, wait=None, deps=None):
     if path == "/api/push/test" and method == "POST":
         return test_push(member, store, send)
 
-    if path == "/api/media" or path.startswith("/api/posts"):
+    if path == "/api/media" or path.startswith("/api/posts") or path.startswith("/api/ads/"):
         return post_routes(event, method, path, member, store, http, send, deps)
 
     if path == "/api/team" and method == "GET":
         if member.get("role") != "admin":
             return _json(403, {"error": "admins only"})
         return _json(200, {"members": [_member_view(m) for m in store.members()]})
+    if path.startswith("/api/team/") and path.endswith("/ad-reset") and method == "POST":
+        if member.get("role") != "admin":
+            return _json(403, {"error": "admins only"})
+        return _json(*posts.reset_limit(path.split("/")[3], member, store))
     if path.startswith("/api/team/") and method == "POST":
         if member.get("role") != "admin":
             return _json(403, {"error": "admins only"})
@@ -197,16 +205,30 @@ def post_routes(event, method, path, member, store, http, send, deps) -> dict:
     parts = path.split("/")[3:]  # after /api/posts
     if path == "/api/media" and method == "POST":
         return _json(*posts.upload(_body(event), member, store, bucket))
+    if path == "/api/ads/search" and method == "GET":
+        return _json(*posts.ad_search(event.get("queryStringParameters") or {}, http))
+    if path == "/api/ads/estimate" and method == "POST":
+        return _json(*posts.ad_estimate(_body(event), http))
     if path == "/api/posts" and method == "GET":
         return _json(*posts.list_posts(event.get("queryStringParameters") or {}, member, store))
     if path == "/api/posts" and method == "POST":
         return _json(*posts.create(_body(event), member, store, bucket, http, send))
+    if parts == ["check"] and method == "POST":
+        return _json(*posts.start_check(_body(event), member, store, deps["invoke"]))
+    if len(parts) == 2 and parts[0] == "check" and method == "GET":
+        return _json(*posts.get_check(parts[1], member, store))
     if parts == ["suggest"] and method == "POST":
         return _json(*posts.start_suggest(_body(event), member, store, deps["invoke"]))
     if len(parts) == 2 and parts[0] == "suggest" and method == "GET":
         return _json(*posts.get_suggest(parts[1], member, store))
     if len(parts) == 1 and method == "GET":
-        return _json(*posts.get_post(parts[0], member, store))
+        return _json(*posts.get_post(parts[0], member, store, http))
+    if parts[1:] == ["boost"] and method == "POST":
+        return _json(*posts.boost(parts[0], _body(event), member, store, http, send))
+    if len(parts) == 4 and parts[1] == "boosts" and method == "POST" and parts[3] in ("retry", "stop"):
+        if parts[3] == "retry":
+            return _json(*posts.retry_boost(parts[0], parts[2], member, store, http, send))
+        return _json(*posts.stop_boost(parts[0], parts[2], member, store, http))
     if len(parts) == 2 and method == "POST" and parts[1] in ("approve", "reject", "visible"):
         if not admin:
             return _json(403, {"error": "admins only"})
@@ -304,6 +326,7 @@ def me(member: dict) -> dict:
         "fb_id": member["fb_id"], "name": member.get("name", ""), "role": member.get("role", "user"),
         "status": member.get("status", "pending"), "categories": member.get("categories") or [],
         "catalogue": categories.catalogue(),
+        "ad": posts.allowance(member),
     }
 
 
@@ -357,7 +380,10 @@ def test_push(member: dict, store: Store, send=None) -> dict:
 
 
 def _member_view(m: dict) -> dict:
-    return {k: m.get(k, "") for k in ("fb_id", "name", "role", "status", "created_at", "last_login")}
+    out = {k: m.get(k, "") for k in ("fb_id", "name", "role", "status", "created_at", "last_login")}
+    out["ad"] = posts.allowance(m)
+    out["ad_last_reset"] = (m.get("ad_resets") or [None])[-1]
+    return out
 
 
 def update_member(fb_id: str, body: dict, admin: dict, store: Store) -> dict:

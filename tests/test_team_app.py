@@ -7,7 +7,7 @@ import pytest
 
 from bot import brain, escalation
 from bot.state import Conversation
-from team_app import auth, categories, facebook, handler, ingest, posts, push, writer
+from team_app import ads, auth, categories, facebook, handler, ingest, posts, push, writer
 from team_app import config as team_config
 
 _spec = importlib.util.spec_from_file_location("team_app_setup", Path(__file__).resolve().parent.parent / "scripts" / "team_app_setup.py")
@@ -540,8 +540,26 @@ class FakeFacebook:
     def __init__(self, fail=""):
         self.calls, self.fail, self.photos = [], fail, 0
 
+    ad_status = "PENDING_REVIEW"
+    ad_fail = ""
+
+    def delete(self, url, params=None, timeout=None):
+        self.calls.append(("DELETE", url, params))
+        return Resp(200, {"success": True})
+
     def get(self, url, params=None, timeout=None):
         self.calls.append(("GET", url, params))
+        if url.endswith("/targetingsearch"):
+            return Resp(200, {"data": [{"id": "6003", "name": "Nail art (cosmetics)", "type": "interests", "audience_size_upper_bound": 5}]})
+        if url.endswith("/search"):
+            return Resp(200, {"data": [{"key": "817200", "name": "Telford", "type": "city", "region": "England"},
+                                       {"key": "x", "name": "Somewhere", "type": "country"}]})
+        if url.endswith("/delivery_estimate"):
+            return Resp(200, {"data": [{"estimate_mau_lower_bound": 17500, "estimate_mau_upper_bound": 20600}]})
+        if url.endswith("/insights"):
+            return Resp(200, {"data": [{"spend": "3.21", "reach": "1500", "impressions": "2100", "clicks": "12", "inline_post_engagement": "40"}]})
+        if url.endswith("/ad1"):
+            return Resp(200, {"effective_status": self.ad_status})
         if params.get("fields") == "access_token":
             return Resp(200, {"access_token": "PAGE-TOKEN", "id": "page"})
         if params.get("fields") == "permalink_url":
@@ -557,7 +575,15 @@ class FakeFacebook:
             if self.fail:
                 return Resp(400, {"error": {"message": self.fail}})
             return Resp(200, {"id": "page_post1"})
+        for kind, new_id in (("/campaigns", "camp1"), ("/adsets", "set1"), ("/adcreatives", "cr1"), ("/ads", "ad1")):
+            if url.endswith(kind):
+                if self.ad_fail and kind == "/adsets":
+                    return Resp(400, {"error": {"message": self.ad_fail}})
+                return Resp(200, {"id": new_id})
         return Resp(200, {"success": True})
+
+    def ad_calls(self, kind):
+        return [c for c in self.calls if c[0] == "POST" and c[1].endswith(kind)]
 
 
 POSTS_SECRET = {**SECRET, "posts_page_token": "SYSTEM-TOKEN", "posts_page_id": "page"}
@@ -582,13 +608,24 @@ def team(monkeypatch):
     store.save_subscription("danny", {"endpoint": "https://push/danny"})
     store.save_subscription("lori", {"endpoint": "https://push/lori"})
 
-    def call(method, path, who, payload=None, **kw):
-        out = handler.lambda_handler(request(method, path, cookie=who, body=payload), store=store, http=t.fb,
+    def call(method, path, who, payload=None, query=None, **kw):
+        out = handler.lambda_handler(request(method, path, cookie=who, body=payload, query=query), store=store, http=t.fb,
                                      send=lambda sub, p, **k: pushes.append((sub["endpoint"], p)),
                                      bucket=t.bucket, invoke=jobs.append, **kw)
         return out["statusCode"], body(out)
 
     t.call = call
+
+    def post_as(who, payload, verdict="ok", issues=None):
+        """Check the post (the checker answers `verdict`), then post it with that check."""
+        _, out = call("POST", "/api/posts/check", who, {"text": payload.get("text", ""), "media": payload.get("media", [])})
+        job = jobs.pop()
+        assert job == {"tlg_job": "check", "job_id": out["job"]}
+        answer = {"verdict": verdict, "issues": issues if issues is not None else ([] if verdict == "ok" else [{"what": "A problem.", "fix": "Change it."}])}
+        handler.lambda_handler(job, store=store, bucket=t.bucket, writer_client=FakeClaude(json.dumps(answer)))
+        return call("POST", "/api/posts", who, {**payload, "check": out["job"]})
+
+    t.post_as = post_as
     return t
 
 
@@ -633,21 +670,60 @@ def test_a_hidden_post_is_made_visible_not_posted_again(team):
     assert team.call("POST", f"/api/posts/{post['id']}/visible", team.admin)[0] == 400  # already visible
 
 
-def test_a_users_post_waits_for_an_admin_who_is_told(team):
+def test_a_users_post_goes_straight_on_once_checked(team):
     media_id = _photo(team, team.user)
-    status, post = team.call("POST", "/api/posts", team.user, {"text": "Ice, ice, baby!", "media": [media_id], "visible": True})
-    assert status == 200 and post["status"] == "pending"
+    # Without a check of exactly these words and photos, it is refused.
+    assert "Check the post first" in team.call("POST", "/api/posts", team.user, {"text": "Ice!", "media": [media_id]})[1]["error"]
+    status, post = team.post_as(team.user, {"text": "Ice, ice, baby!", "media": [media_id], "visible": True}, verdict="warn")
+    assert status == 200 and post["status"] == "published" and post["check"]["verdict"] == "warn"
+    assert team.pushes == []  # advice only: nobody is bothered
+
+
+def test_a_check_only_covers_what_it_looked_at(team):
+    _, out = team.call("POST", "/api/posts/check", team.user, {"text": "One thing"})
+    handler.lambda_handler(team.jobs.pop(), store=team.store, bucket=team.bucket,
+                           writer_client=FakeClaude(json.dumps({"verdict": "ok", "issues": []})))
+    status, err = team.call("POST", "/api/posts", team.user, {"text": "Another thing", "check": out["job"]})
+    assert status == 400 and "changed" in err["error"]
+    assert team.call("GET", f"/api/posts/check/{out['job']}", team.admin)[0] == 404  # Lori's check, not Danny's
+
+
+def test_the_checker_reads_photos_and_text_and_stays_quiet_when_fine(team):
+    media_id = _photo(team, team.user)
+    _, out = team.call("POST", "/api/posts/check", team.user, {"text": "Like and share to win!", "media": [media_id]})
+    claude = FakeClaude(json.dumps({"verdict": "ok", "issues": [{"what": "stray", "fix": "x"}]}))
+    handler.lambda_handler(team.jobs.pop(), store=team.store, bucket=team.bucket, writer_client=claude)
+    done = team.call("GET", f"/api/posts/check/{out['job']}", team.user)[1]
+    assert done == {"status": "done", "verdict": "ok", "issues": [], "error": ""}  # "ok" never carries issues
+    blocks = claude.requests[0]["messages"][0]["content"]
+    assert blocks[0]["type"] == "image" and "Like and share to win!" in blocks[-1]["text"]
+    assert "copyright" in claude.requests[0]["system"][0]["text"].lower()
+
+
+def test_if_the_checker_is_down_the_post_still_goes_on(team):
+    _, out = team.call("POST", "/api/posts/check", team.user, {"text": "Hello"})
+    handler.lambda_handler(team.jobs.pop(), store=team.store, bucket=team.bucket, writer_client=FakeClaude(fail=True))
+    status, post = team.call("POST", "/api/posts", team.user, {"text": "Hello", "check": out["job"]})
+    assert status == 200 and post["status"] == "hidden" and post["check"]["verdict"] == "unchecked"
+
+
+def test_a_serious_finding_holds_a_users_post_for_an_admin(team):
+    media_id = _photo(team, team.user)
+    issues = [{"what": "This photo looks like another salon's work.", "fix": "Use your own photo."}]
+    status, post = team.post_as(team.user, {"text": "Ice!", "media": [media_id]}, verdict="serious", issues=issues)
+    assert status == 200 and post["status"] == "pending" and post["waiting"]
     assert not any(c[1].endswith("/feed") for c in team.fb.calls)
     assert [e for e, _ in team.pushes] == ["https://push/danny"]
-    assert team.pushes[0][1]["url"] == f"/#/posts/{post['id']}" and "Lori-Dee" in team.pushes[0][1]["title"]
-    # Lori cannot approve or make visible; Danny sees it, Lori sees only her own.
+    assert "Lori-Dee" in team.pushes[0][1]["title"] and team.pushes[0][1]["body"] == issues[0]["what"]
     assert team.call("POST", f"/api/posts/{post['id']}/approve", team.user)[0] == 403
-    assert [p["id"] for p in team.call("GET", "/api/posts", team.admin)[1]["posts"]] == [post["id"]]
+    # An admin is only advised: the same finding does not hold Danny's post.
+    status, mine = team.post_as(team.admin, {"text": "Ice!"}, verdict="serious", issues=issues)
+    assert mine["status"] == "hidden"
 
 
-def test_approving_posts_it_with_the_admins_edits_and_tells_the_author(team):
+def test_approving_a_held_post_posts_it_with_the_admins_edits(team):
     media_id = _photo(team, team.user)
-    _, post = team.call("POST", "/api/posts", team.user, {"text": "draft", "media": [media_id]})
+    _, post = team.post_as(team.user, {"text": "draft", "media": [media_id]}, verdict="serious")
     team.pushes.clear()
     status, out = team.call("POST", f"/api/posts/{post['id']}/approve", team.admin, {"text": "Better words!", "visible": True})
     assert status == 200 and out["status"] == "published" and out["decided_by"] == "Danny"
@@ -657,8 +733,8 @@ def test_approving_posts_it_with_the_admins_edits_and_tells_the_author(team):
     assert team.call("POST", f"/api/posts/{post['id']}/approve", team.admin)[0] == 400  # not twice
 
 
-def test_turning_a_post_down_keeps_the_note_and_tells_the_author(team):
-    _, post = team.call("POST", "/api/posts", team.user, {"text": "draft"})
+def test_turning_a_held_post_down_keeps_the_note_and_tells_the_author(team):
+    _, post = team.post_as(team.user, {"text": "draft"}, verdict="serious")
     team.pushes.clear()
     status, out = team.call("POST", f"/api/posts/{post['id']}/reject", team.admin, {"note": "Wrong photo"})
     assert status == 200 and out["status"] == "rejected" and out["note"] == "Wrong photo"
@@ -667,7 +743,7 @@ def test_turning_a_post_down_keeps_the_note_and_tells_the_author(team):
 
 def test_people_see_only_their_own_posts(team):
     _, mine = team.call("POST", "/api/posts", team.admin, {"text": "Danny's"})
-    _, hers = team.call("POST", "/api/posts", team.user, {"text": "Lori's"})
+    _, hers = team.post_as(team.user, {"text": "Lori's"})
     assert [p["id"] for p in team.call("GET", "/api/posts", team.user)[1]["posts"]] == [hers["id"]]
     assert team.call("GET", f"/api/posts/{mine['id']}", team.user)[0] == 404
     assert team.call("GET", f"/api/posts/{hers['id']}", team.admin)[0] == 200
@@ -752,3 +828,175 @@ def test_a_rework_sends_the_draft_and_the_change():
 def test_setup_writes_the_posting_token():
     held, changed = setup.merge({"vapid_private_key": "k", "vapid_public_key": "p"}, {"POSTS_PAGE_TOKEN": "T", "POSTS_PAGE_ID": "625"})
     assert held["posts_page_token"] == "T" and held["posts_page_id"] == "625" and changed == ["posts_page_token", "posts_page_id"]
+
+
+# -- boosts (adverts) ------------------------------------------------------------------
+
+BOOST = {"total": 20, "days": 5, "goal": "engagement", "age_min": 20, "age_max": 55, "gender": "women",
+         "places": [{"type": "salon", "radius": 8}, {"type": "city", "key": "817200", "name": "Telford", "radius": 10}],
+         "interests": [{"id": "6003", "name": "Nail art (cosmetics)"}]}
+
+
+def test_a_boost_must_fit_the_rules():
+    assert ads.plan(BOOST)["daily_pence"] == 400
+    for spec, why in [({**BOOST, "total": 50.01}, "£50"), ({**BOOST, "total": 3, "days": 5}, "£1 a day"),
+                      ({**BOOST, "days": 31}, "30 days"), ({**BOOST, "places": []}, "place"), ({**BOOST, "total": "x"}, "budget")]:
+        with pytest.raises(ads.AdError, match=why):
+            ads.plan(spec)
+    b = ads.plan({**BOOST, "places": [{"type": "city", "key": "1", "name": "Ludlow", "radius": 4}], "age_min": 70, "gender": "?"})
+    assert b["places"][0]["radius"] == 0 and b["age_min"] == 65 and b["age_max"] == 65 and b["gender"] == "all"
+
+
+def test_the_audience_is_what_the_team_picked():
+    t = ads.targeting(ads.plan(BOOST))
+    assert t["geo_locations"]["custom_locations"] == [{"latitude": 52.709065, "longitude": -2.75532, "radius": 8, "distance_unit": "mile"}]
+    assert t["geo_locations"]["cities"] == [{"key": "817200", "radius": 10, "distance_unit": "mile"}]
+    assert t["genders"] == [2] and (t["age_min"], t["age_max"]) == (20, 55)
+    assert t["flexible_spec"] == [{"interests": [{"id": "6003", "name": "Nail art (cosmetics)"}]}]
+    assert t["publisher_platforms"] == ["facebook", "instagram"] and t["targeting_automation"] == {"advantage_audience": 0}
+    assert ads.targeting(ads.plan({**BOOST, "instagram": False, "gender": "all"}))["publisher_platforms"] == ["facebook"]
+
+
+def test_an_admin_posts_and_boosts_in_one_go(team):
+    status, post = team.call("POST", "/api/posts", team.admin, {"text": "Xmas nails!", "boost": BOOST})
+    assert status == 200 and post["status"] == "hidden"
+    b = post["boosts"][0]
+    assert b["status"] == "review" and b["ad_id"] == "ad1" and b["started_by"] == "Danny" and b["summary"] == "£20.00 over 5 days"
+    adset = team.fb.ad_calls("/adsets")[0][2]
+    assert adset["lifetime_budget"] == "2000" and adset["optimization_goal"] == "POST_ENGAGEMENT" and adset["destination_type"] == "ON_POST"
+    assert json.loads(adset["targeting"])["genders"] == [2]
+    creative = team.fb.ad_calls("/adcreatives")[0][2]
+    assert creative["object_story_id"] == "page_post1" and creative["instagram_user_id"] == ads.instagram_id()
+    camp = team.fb.ad_calls("/campaigns")[0][2]
+    assert camp["special_ad_categories"] == "[]" and team.fb.ad_calls("/campaigns")[0][1].endswith("act_1258678249237825/campaigns")
+
+
+def test_a_users_boost_starts_at_once_and_comes_off_her_limit(team):
+    status, post = team.post_as(team.user, {"text": "Mine", "boost": BOOST})
+    b = post["boosts"][0]
+    assert status == 200 and post["status"] == "hidden" and b["status"] == "review" and b["charged_pence"] == 2000
+    assert team.store.member("lori")["ad_used_pence"] == 2000
+    me = team.call("GET", "/api/me", team.user)[1]
+    assert me["ad"] == {"limit": 6000, "used": 2000, "left": 4000}
+    assert team.call("GET", "/api/me", team.admin)[1]["ad"] is None  # admins: no limit
+    assert team.pushes == []
+
+
+def test_a_boost_over_the_limit_is_refused_and_admins_hear_when_it_runs_out(team):
+    team.post_as(team.user, {"text": "One", "boost": {**BOOST, "total": 40, "days": 10}})
+    status, err = team.post_as(team.user, {"text": "Two", "boost": {**BOOST, "total": 25}})
+    assert status == 400 and "£20.00 left of £60" in err["error"] and len(team.store.posts()) == 1  # the second was not posted
+    _, post = team.post_as(team.user, {"text": "Three", "boost": {**BOOST, "total": 20}})
+    assert post["boosts"][0]["status"] == "review" and team.store.member("lori")["ad_used_pence"] == 6000
+    assert [e for e, _ in team.pushes] == ["https://push/danny"] and "advert limit" in team.pushes[0][1]["title"]
+    status, err = team.call("POST", f"/api/posts/{post['id']}/boost", team.user, {**BOOST, "total": 5})
+    assert status == 400 and "used up" in err["error"]
+
+
+def test_an_admin_resets_the_limit_once_she_has_paid(team):
+    team.post_as(team.user, {"text": "One", "boost": BOOST})
+    assert team.call("POST", "/api/team/lori/ad-reset", team.user)[0] == 403
+    status, out = team.call("POST", "/api/team/lori/ad-reset", team.admin)
+    assert status == 200 and out["ad"]["used"] == 0 and out["ad_resets"][-1]["paid_pence"] == 2000 and out["ad_resets"][-1]["by"] == "Danny"
+    row = next(m for m in team.call("GET", "/api/team", team.admin)[1]["members"] if m["fb_id"] == "lori")
+    assert row["ad"]["left"] == 6000 and row["ad_last_reset"]["paid_pence"] == 2000
+    assert team.call("POST", "/api/team/danny/ad-reset", team.admin)[0] == 400
+
+
+def test_an_admin_can_post_a_held_post_without_the_boost(team):
+    _, post = team.post_as(team.user, {"text": "Mine", "boost": BOOST}, verdict="serious")
+    assert post["boosts"][0]["status"] == "pending" and not team.fb.ad_calls("/campaigns")
+    status, out = team.call("POST", f"/api/posts/{post['id']}/approve", team.admin, {"boost": False})
+    assert status == 200 and out["boosts"][0]["status"] == "rejected" and not team.fb.ad_calls("/campaigns")
+    assert not team.store.member("lori").get("ad_used_pence")
+
+
+def test_approving_a_held_post_starts_its_boost_on_her_limit(team):
+    _, post = team.post_as(team.user, {"text": "Mine", "boost": BOOST}, verdict="serious")
+    status, out = team.call("POST", f"/api/posts/{post['id']}/approve", team.admin, {})
+    assert status == 200 and out["boosts"][0]["status"] == "review" and team.store.member("lori")["ad_used_pence"] == 2000
+
+
+def test_turning_a_post_down_turns_its_boost_down(team):
+    _, post = team.post_as(team.user, {"text": "Mine", "boost": BOOST}, verdict="serious")
+    _, out = team.call("POST", f"/api/posts/{post['id']}/reject", team.admin, {"note": "no"})
+    assert out["boosts"][0]["status"] == "rejected"
+
+
+def test_an_old_post_can_be_boosted_and_boosted_again(team):
+    _, post = team.call("POST", "/api/posts", team.admin, {"text": "Danny's", "visible": True})
+    assert team.call("POST", f"/api/posts/{post['id']}/boost", team.user, BOOST)[0] == 404  # only her own
+    _, mine = team.post_as(team.user, {"text": "Mine"})
+    status, out = team.call("POST", f"/api/posts/{mine['id']}/boost", team.user, BOOST)
+    assert status == 200 and out["boosts"][0]["status"] == "review"
+    status, out = team.call("POST", f"/api/posts/{mine['id']}/boost", team.user, {**BOOST, "total": 10, "days": 2})
+    assert status == 200 and out["boosts"][-1]["summary"] == "£10.00 over 2 days" and team.store.member("lori")["ad_used_pence"] == 3000
+    status, out = team.call("POST", f"/api/posts/{post['id']}/boost", team.admin, {**BOOST, "total": 50, "days": 5})
+    assert status == 200 and out["boosts"][-1]["status"] == "review"  # admins: no limit
+
+
+def test_a_meta_refusal_tidies_up_and_can_be_tried_again(team):
+    team.fb.ad_fail = "Your ad account has no payment method"
+    status, post = team.call("POST", "/api/posts", team.admin, {"text": "x", "boost": BOOST})
+    b = post["boosts"][0]
+    assert status == 200 and post["status"] == "hidden" and b["status"] == "failed" and "payment" in b["error"]
+    assert ("DELETE", "https://graph.facebook.com/v21.0/camp1") == team.fb.calls[-1][:2]
+    team.fb.ad_fail = ""
+    status, out = team.call("POST", f"/api/posts/{post['id']}/boosts/{b['id']}/retry", team.admin)
+    assert status == 200 and out["boosts"][0]["status"] == "review" and "error" not in out["boosts"][0]
+
+
+def test_a_refused_boost_costs_her_nothing_and_she_can_retry(team):
+    team.fb.ad_fail = "Something Meta did not like"
+    _, post = team.post_as(team.user, {"text": "x", "boost": BOOST})
+    b = post["boosts"][0]
+    assert b["status"] == "failed" and not team.store.member("lori").get("ad_used_pence")
+    team.fb.ad_fail = ""
+    status, out = team.call("POST", f"/api/posts/{post['id']}/boosts/{b['id']}/retry", team.user)
+    assert status == 200 and out["boosts"][0]["status"] == "review" and team.store.member("lori")["ad_used_pence"] == 2000
+
+
+def test_stopping_early_gives_back_what_was_not_spent(team):
+    _, post = team.post_as(team.user, {"text": "x", "boost": BOOST})
+    bid = post["boosts"][0]["id"]
+    team.fb.ad_status = "CAMPAIGN_PAUSED"
+    status, out = team.call("POST", f"/api/posts/{post['id']}/boosts/{bid}/stop", team.user)  # she can stop her own
+    b = out["boosts"][0]
+    assert status == 200 and b["status"] == "stopped" and b["given_back_pence"] == 2000 - 321 and b["charged_pence"] == 321
+    assert team.store.member("lori")["ad_used_pence"] == 321
+
+
+def test_an_admin_can_stop_an_advert(team):
+    _, post = team.call("POST", "/api/posts", team.admin, {"text": "x", "boost": BOOST})
+    bid = post["boosts"][0]["id"]
+    team.fb.ad_status = "CAMPAIGN_PAUSED"
+    status, out = team.call("POST", f"/api/posts/{post['id']}/boosts/{bid}/stop", team.admin)
+    assert status == 200 and out["boosts"][0]["status"] == "stopped" and out["boosts"][0]["stopped_by"] == "Danny"
+    assert team.fb.ad_calls("/camp1")[0][2]["status"] == "PAUSED"
+    assert team.call("POST", f"/api/posts/{post['id']}/boosts/{bid}/stop", team.admin)[0] == 400
+
+
+def test_opening_a_post_brings_the_results_in(team):
+    _, post = team.call("POST", "/api/posts", team.admin, {"text": "x", "boost": BOOST})
+    team.fb.ad_status = "ACTIVE"
+    _, out = team.call("GET", f"/api/posts/{post['id']}", team.admin)
+    b = out["boosts"][0]
+    assert b["status"] == "running" and b["results"] == {"spend": 3.21, "reach": 1500, "impressions": 2100, "clicks": 12, "engagement": 40}
+    before = len(team.fb.calls)
+    team.call("GET", f"/api/posts/{post['id']}", team.admin)
+    assert len(team.fb.calls) == before  # read again only after a few minutes
+    stored = team.store.post(post["id"])
+    stored["boosts"][0]["checked_at"] = "2000-01-01T00:00:00+00:00"
+    stored["boosts"][0]["ends_at"] = "2000-01-02T00:00:00+00:00"
+    team.store.put_post({k: v for k, v in stored.items() if k != "GSI1SK"})
+    assert team.call("GET", f"/api/posts/{post['id']}", team.admin)[1]["boosts"][0]["status"] == "finished"  # past its end date
+
+
+def test_place_and_interest_search_and_the_reach_estimate(team):
+    status, out = team.call("GET", "/api/ads/search", team.user, query={"kind": "place", "q": "Telford"})
+    assert status == 200 and out["results"] == [{"type": "city", "key": "817200", "name": "Telford", "where": "England"}]
+    out = team.call("GET", "/api/ads/search", team.user, query={"kind": "interest", "q": "nails"})[1]
+    assert out["results"][0]["name"] == "Nail art (cosmetics)"
+    status, out = team.call("POST", "/api/ads/estimate", team.user, BOOST)
+    assert status == 200 and (out["low"], out["high"], out["daily_pence"]) == (17500, 20600, 400)
+    assert team.call("POST", "/api/ads/estimate", team.user, {**BOOST, "total": 99})[0] == 400

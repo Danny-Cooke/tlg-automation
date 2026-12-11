@@ -66,3 +66,21 @@ variable "posts_model" {
   type        = string
   default     = "claude-opus-5-5"
 }
+
+variable "posts_ad_account" {
+  description = "Ad account boosts are paid from (Tlg beauty limited Ad account, card on file). The TLG Posts system user has Manage campaigns on it."
+  type        = string
+  default     = "act_1258678249237825"
+}
+
+variable "posts_instagram_id" {
+  description = "Instagram profile boosts also show on (@lookingglassbeautysalons). The TLG Posts system user has Ads on it."
+  type        = string
+  default     = "17841402024851523"
+}
+
+variable "posts_salon_latlng" {
+  description = "The salon's position for the 'miles from the salon' radius (4a Roushill, SY1 1PQ)."
+  type        = string
+  default     = "52.709065,-2.75532"
+}

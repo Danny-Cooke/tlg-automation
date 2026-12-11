@@ -1153,7 +1153,7 @@ already owed: the two courses' activity numbers and badges, the academy
 going public now that courses are accredited, and the WordPress login for
 the course pages.
 
-### 22. TLG team app: hand-overs notify an app, staff sign in with Facebook (AGREED 2026-12-10; stage 1 LIVE 2026-12-10; stage 2 posts BUILT 2026-12-10, not deployed; adverts not built)
+### 22. TLG team app: hand-overs notify an app, staff sign in with Facebook (AGREED 2026-12-10; stage 1 LIVE 2026-12-10; stage 2 posts LIVE 2026-12-10; adverts (boosts) BUILT 2026-12-10)
 
 The user (2026-12-10): a TLG app the bot's escalations come through to,
 instead of Telegram, signed into with the team's Meta (Facebook) login.
@@ -1287,7 +1287,7 @@ fixed in 0d483ee (a repeated code signs the same person in again). Still
 to do: testers on the Meta app (Jess, Carmen, Lori-Dee, Sophie), the two
 Krystal DNS records then `TLG_TEAM_DOMAIN_READY=true`.
 
-**Stage 2 reshaped 2026-12-10 (user): posts first, adverts later. Posts BUILT 2026-12-10** (user's "go ahead get it done"): `src/team_app/posts.py`, `writer.py`, `facebook.py`, `media.py`, `team-app/web/posts.js`, media bucket at `/media/*`, 15 new tests; how it works in `docs/team-app.md` "Posts".
+**Stage 2 reshaped 2026-12-10 (user): posts first, adverts later. Posts BUILT 2026-12-10** (user's "go ahead get it done"): `src/team_app/posts.py`, `writer.py`, `facebook.py`, `media.py`, `team-app/web/posts.js`, media bucket at `/media/*`, 15 new tests; how it works in `docs/team-app.md` "Posts". **Adverts BUILT 2026-12-10** (user: "do it all"): boost on a new post or any old one, budget + days -> daily, £50 cap, salon radius pin + towns/postcodes/counties, age, gender, interests, Facebook + Instagram, reach estimate, users' boosts need an admin and the "bank transfer received" tick, Stop button, results per post. Goals are engagement or reach only (website/messages need a link/button a photo post lacks). Meta set-up and details in `docs/team-app.md` "Adverts". **Changed 2026-12-11 (user):** no approvals any more. Lori-Dee and Sophie post and boost straight away; each has a £60 advert limit (a boost's whole budget comes off at the start, stopping early gives back the unspent part); admins have no limit and reset a user's limit on the Team page once she has paid. A content checker (Claude) looks at every post for real copyright / Meta-policy risks: quiet when fine, a short note otherwise; a serious finding holds a user's post for an admin (option b, agreed). Not deployed yet.
 - New post screen: photos and text together, with an **AI writer** ("nails,
   xmas style post please") giving three suggestions in the page's voice;
   photos first so it describes the real set. Voice source:

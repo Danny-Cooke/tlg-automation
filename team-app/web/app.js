@@ -252,6 +252,8 @@
         <div>
           <div class="client">${esc(m.name)}${m.fb_id === me.fb_id ? " (you)" : ""}</div>
           <div class="small status-${esc(m.status)}">${m.status === "pending" ? "Waiting to be let in" : m.status === "removed" ? "Removed" : esc(m.role === "admin" ? "Admin" : "User")}</div>
+          ${m.ad && m.status === "active" ? `<div class="small ${m.ad.left < 100 ? "error" : ""}">Adverts: £${(m.ad.used / 100).toFixed(2)} of £${(m.ad.limit / 100).toFixed(0)} used${m.ad_last_reset ? `; last reset ${esc(new Date(m.ad_last_reset.at).toLocaleDateString("en-GB", { day: "numeric", month: "short" }))} by ${esc(m.ad_last_reset.by)} (£${(m.ad_last_reset.paid_pence / 100).toFixed(2)} paid)` : ""}</div>
+            ${m.ad.used ? `<button class="btn secondary" data-reset="${esc(m.fb_id)}" data-used="${m.ad.used}">Paid: reset to £0</button>` : ""}` : ""}
         </div>
         ${m.fb_id === me.fb_id ? "" : `
         <div class="actions">
@@ -260,7 +262,7 @@
         </div>`}
       </div>`).join("");
     view.innerHTML = `<h1>Team</h1>
-      <p class="small">Everyone who has logged in. New people wait here until an admin lets them in. Admins approve Lori-Dee's and Sophie's posts.</p>
+      <p class="small">Everyone who has logged in. New people wait here until an admin lets them in. Users have a £60 advert limit; once they have paid what they used, reset it here.</p>
       <div id="teammsg"></div>${rows}`;
     view.querySelectorAll(".member[data-id]").forEach((row) => {
       const id = row.dataset.id;
@@ -272,6 +274,12 @@
       };
       if (select) select.onchange = () => save({ role: select.value });
       row.querySelectorAll("button[data-status]").forEach((b) => b.onclick = () => save({ status: b.dataset.status, role: select ? select.value : undefined }));
+      const reset = row.querySelector("button[data-reset]");
+      if (reset) reset.onclick = async () => {
+        if (!confirm(`Has ${row.querySelector(".client").textContent} paid £${(Number(reset.dataset.used) / 100).toFixed(2)}? This sets her advert spend back to £0.`)) return;
+        try { await api("/team/" + encodeURIComponent(id) + "/ad-reset", { method: "POST" }); teamView(); }
+        catch (e) { msg.innerHTML = `<p class="notice error">${esc(e.message)}</p>`; }
+      };
     });
   }
 

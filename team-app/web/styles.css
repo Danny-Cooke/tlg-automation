@@ -162,3 +162,27 @@ legend { font-weight: 700; color: var(--teal-dark); padding: 0 .3rem; }
 .tag.post-published { background: #e3f1e8; color: var(--ok); }
 .tag.post-hidden { background: #eef3f2; color: var(--teal-dark); }
 .tag.post-rejected, .tag.post-failed { background: #f6e6e2; color: var(--warn); }
+
+/* boosts (adverts) */
+.boost { border: 1px solid var(--line); border-radius: var(--radius); padding: .8rem; background: var(--card); margin: .5rem 0; }
+.boost h3 { margin: .9rem 0 .3rem; font-size: 1rem; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
+.daily { margin: .2rem 0 .6rem; }
+.daily.error, .estimate.error { color: var(--warn); }
+.estimate { font-weight: 600; color: var(--teal-dark); }
+.place { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .45rem 0; border-bottom: 1px solid var(--line); }
+.place .client { flex: 1 1 100%; }
+.place .radius { flex: 1; display: flex; flex-direction: column; font-size: .9rem; color: var(--muted); }
+.place input[type=range] { width: 100%; min-height: var(--tap); }
+.place select { flex: 1; min-height: var(--tap); }
+.place .remove { border: 0; background: transparent; font-size: 1.4rem; min-width: var(--tap); min-height: var(--tap); color: var(--warn); cursor: pointer; }
+.results { display: flex; flex-direction: column; gap: .3rem; margin: .2rem 0 .5rem; }
+.result { text-align: left; padding: .6rem .8rem; min-height: var(--tap); border: 1px solid var(--line); border-radius: 8px; background: var(--card); font: inherit; cursor: pointer; }
+.chips { display: flex; flex-wrap: wrap; gap: .35rem; margin: .4rem 0; }
+.boostcard .facts { margin-top: .4rem; }
+.tag[class*="boost-"] { background: #f3efe3; color: var(--pending); }
+.tag.boost-running, .tag.boost-review { background: #e6f2ea; color: var(--ok); }
+.tag.boost-failed, .tag.boost-refused, .tag.boost-problem, .tag.boost-rejected { background: #f6e6e2; color: var(--warn); }
+.advice ul, ul.plain { margin: .4rem 0; padding-left: 1.1rem; }
+.advice em, ul.plain em { color: var(--muted); font-style: normal; display: block; }
+.small.error { color: var(--warn); }
