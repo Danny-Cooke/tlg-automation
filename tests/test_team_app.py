@@ -1000,3 +1000,22 @@ def test_place_and_interest_search_and_the_reach_estimate(team):
     status, out = team.call("POST", "/api/ads/estimate", team.user, BOOST)
     assert status == 200 and (out["low"], out["high"], out["daily_pence"]) == (17500, 20600, 400)
     assert team.call("POST", "/api/ads/estimate", team.user, {**BOOST, "total": 99})[0] == 400
+
+
+def test_admins_see_what_waits_for_them_with_a_count(team):
+    _, held = team.post_as(team.user, {"text": "Share to win!"}, verdict="serious")
+    team.post_as(team.user, {"text": "Fine"})
+    assert team.call("GET", "/api/me", team.admin)[1]["approvals"] == 1
+    assert team.call("GET", "/api/me", team.user)[1]["approvals"] == 0
+    assert [p["id"] for p in team.call("GET", "/api/posts", team.admin, query={"waiting": "1"})[1]["posts"]] == [held["id"]]
+    assert team.pushes[0][1]["title"] == "Approval needed: Lori-Dee's post" and team.pushes[0][1]["approvals"] == 1
+    team.call("POST", f"/api/posts/{held['id']}/approve", team.admin, {})
+    assert team.call("GET", "/api/me", team.admin)[1]["approvals"] == 0
+
+
+def test_admins_are_told_when_facebook_refuses_a_users_post(team):
+    team.fb.fail = "(#200) Not allowed"
+    status, out = team.post_as(team.user, {"text": "Hello"})
+    assert status == 502 and out["post"]["status"] == "failed"
+    assert team.pushes[0][0] == "https://push/danny" and "Facebook refused Lori-Dee's post" in team.pushes[0][1]["title"]
+    assert team.call("GET", "/api/me", team.admin)[1]["approvals"] == 1

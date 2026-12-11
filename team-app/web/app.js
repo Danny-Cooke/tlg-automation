@@ -11,6 +11,8 @@
   const tabs = document.getElementById("tabs");
   const who = document.getElementById("who");
   const teamTab = document.getElementById("tab-team");
+  const approvalsTab = document.getElementById("tab-approvals");
+  const approvalsCount = document.getElementById("approvals-count");
   let me = null;
   let postsUI = null; // posts.js, made once we know who is signed in
   let listMode = localStorage.getItem("tlg.listMode") || "mine";
@@ -299,18 +301,40 @@
     if (me.status !== "active") return pendingView();
     tabs.hidden = false;
     teamTab.hidden = me.role !== "admin";
+    approvalsTab.hidden = me.role !== "admin";
+    showApprovals(me.approvals);
+    refreshApprovals();
     who.textContent = me.name.split(" ")[0];
     if (path.startsWith("/e/")) return detailView(decodeURIComponent(path.slice(3)));
     if (path === "/posts" || path.startsWith("/posts/")) {
-      postsUI = postsUI || window.TLGPosts({ api, esc, when, setTab, view, me: () => me });
+      postsUI = postsUI || window.TLGPosts({ api, esc, when, setTab, view, me: () => me, refreshApprovals });
       if (path === "/posts") return postsUI.list();
       if (path === "/posts/new") return postsUI.compose();
       return postsUI.detail(decodeURIComponent(path.slice(7)));
+    }
+    if (path === "/approvals") {
+      postsUI = postsUI || window.TLGPosts({ api, esc, when, setTab, view, me: () => me, refreshApprovals });
+      return postsUI.approvals();
     }
     if (path === "/settings") return settingsView();
     if (path === "/team") return teamView();
     return listView();
   }
+
+  // Admins: the number of posts waiting for them, on the tab and the app icon.
+  function showApprovals(n) {
+    n = me && me.role === "admin" ? Number(n) || 0 : 0;
+    approvalsCount.hidden = !n;
+    approvalsCount.textContent = n > 99 ? "99+" : String(n);
+    if ("setAppBadge" in navigator) { (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {}); }
+  }
+  let lastCount = 0;
+  async function refreshApprovals(force) {
+    if (!me || me.role !== "admin" || (!force && Date.now() - lastCount < 20000)) return;
+    lastCount = Date.now();
+    try { const fresh = await api("/me"); me.approvals = fresh.approvals; showApprovals(fresh.approvals); } catch (e) { /* next time */ }
+  }
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshApprovals(true); });
 
   async function start() {
     try { me = await api("/me"); }

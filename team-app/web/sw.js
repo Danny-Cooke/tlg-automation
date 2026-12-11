@@ -8,6 +8,10 @@ self.addEventListener("push", (event) => {
   let data = {};
   try { data = event.data ? event.data.json() : {}; } catch (e) { data = { body: event.data && event.data.text() }; }
   const title = data.title || "TLG";
+  // Admins: the approvals count on the app icon.
+  if (typeof data.approvals === "number" && self.navigator && "setAppBadge" in self.navigator) {
+    (data.approvals ? self.navigator.setAppBadge(data.approvals) : self.navigator.clearAppBadge()).catch(() => {});
+  }
   event.waitUntil(self.registration.showNotification(title, {
     body: data.body || "",
     tag: data.tag || undefined,

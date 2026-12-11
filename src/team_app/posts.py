@@ -216,7 +216,7 @@ def _view(post: dict) -> dict:
     out["media_urls"] = [media_url(m) for m in post.get("media") or []]
     out["cursor"] = post.get("GSI1SK", "")
     out["boosts"] = [_boost_view(b) for b in post.get("boosts") or []]
-    out["waiting"] = post.get("status") == "pending"
+    out["waiting"] = _needs_admin(post)
     return out
 
 
@@ -224,8 +224,25 @@ def _boost_view(boost: dict) -> dict:
     return {**boost, "summary": ads.summary(boost), "goal_name": ads.GOAL_NAMES.get(boost.get("goal"), "")}
 
 
+def _needs_admin(post: dict) -> bool:
+    return post.get("status") in ("pending", "failed")
+
+
+def waiting_count(store: Store) -> int:
+    """Posts waiting for an admin, among the newest 150 (for the Approvals badge)."""
+    count, before = 0, ""
+    for _ in range(3):
+        page = store.posts(limit=50, before=before)
+        count += sum(1 for p in page if _needs_admin(p))
+        if len(page) < 50:
+            break
+        before = page[-1]["GSI1SK"]
+    return count
+
+
 def list_posts(query: dict, member: dict, store: Store) -> tuple[int, dict]:
     admin = _is_admin(member)
+    only_waiting = admin and query.get("waiting") == "1"
     items, before, more = [], query.get("before", ""), False
     for _ in range(5):
         page = store.posts(limit=PAGE, before=before)
@@ -233,7 +250,7 @@ def list_posts(query: dict, member: dict, store: Store) -> tuple[int, dict]:
         for post in page:
             if len(items) == PAGE:
                 break
-            if admin or _mine(post, member):
+            if (admin or _mine(post, member)) and (not only_waiting or _needs_admin(post)):
                 items.append(_view(post))
             before = post["GSI1SK"]
         else:
@@ -295,6 +312,9 @@ def create(body: dict, member: dict, store: Store, bucket, http=None, send=None)
     if status == 200 and post["boosts"]:
         _launch(post, post["boosts"][-1], member, store, http, send)
         out = _view(post)
+    elif status != 200 and not admin:
+        _tell_admins(post, store, send, {"title": f"Approval needed: Facebook refused {post.get('author_name') or 'someone'}'s post",
+                                         "body": post.get("error", "")[:120], "url": f"/#/posts/{post['id']}", "tag": f"post-{post['id']}"})
     return status, out
 
 
@@ -604,8 +624,9 @@ def _tell(fb_id: str, payload: dict, store: Store, send=None) -> None:
 def _tell_admins(post: dict, store: Store, send=None, payload: dict | None = None) -> None:
     preview = (post.get("text") or "Photos").replace("\n", " ")
     issue = ((post.get("check") or {}).get("issues") or [{}])[0].get("what", "")
-    payload = payload or {"title": f"Post held for a check: {post.get('author_name') or 'the team'}",
+    payload = payload or {"title": f"Approval needed: {post.get('author_name') or 'the team'}'s post",
                           "body": (issue or preview)[:120], "url": f"/#/posts/{post['id']}", "tag": f"post-{post['id']}"}
+    payload.setdefault("approvals", waiting_count(store))
     for m in store.members():
         if m.get("role") == "admin" and m.get("status") == "active":
             _tell(m["fb_id"], payload, store, send)

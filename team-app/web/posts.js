@@ -215,6 +215,19 @@
 
     // -- list ------------------------------------------------------------
 
+    function card(p) {
+      const issue = p.status === "pending" && p.check && p.check.issues && p.check.issues[0] ? p.check.issues[0].what : "";
+      return `
+        <a class="card post-card" href="#/posts/${encodeURIComponent(p.id)}">
+          ${p.media_urls && p.media_urls[0] ? `<img class="thumb" src="${esc(p.media_urls[0])}" alt="">` : `<div class="thumb none"></div>`}
+          <div class="post-body">
+            <div class="row"><span class="client">${esc(p.author_name || "")}</span><span class="when">${esc(when(p.created_at))}</span></div>
+            <div class="tags">${statusTag(p)}${boostTag(p)}</div>
+            <p class="snippet">${esc(issue || p.text || "(photos only)")}</p>
+          </div>
+        </a>`;
+    }
+
     async function list() {
       setTab("posts");
       view.innerHTML = `
@@ -231,16 +244,7 @@
         if (!data.posts.length && !box.children.length) box.innerHTML = `<p class="muted">No posts yet.</p>`;
         const waiting = data.posts.filter((p) => p.waiting);
         const rest = data.posts.filter((p) => !p.waiting);
-        const card = (p) => `
-          <a class="card post-card" href="#/posts/${encodeURIComponent(p.id)}">
-            ${p.media_urls && p.media_urls[0] ? `<img class="thumb" src="${esc(p.media_urls[0])}" alt="">` : `<div class="thumb none"></div>`}
-            <div class="post-body">
-              <div class="row"><span class="client">${esc(p.author_name || "")}</span><span class="when">${esc(when(p.created_at))}</span></div>
-              <div class="tags">${statusTag(p)}${boostTag(p)}</div>
-              <p class="snippet">${esc(p.text || "(photos only)")}</p>
-            </div>
-          </a>`;
-        if (waiting.length && isAdmin()) box.insertAdjacentHTML("beforeend", `<h2>Held for a check</h2>` + waiting.map(card).join("") + (rest.length ? `<h2>Earlier</h2>` : ""));
+        if (waiting.length && isAdmin()) box.insertAdjacentHTML("beforeend", `<h2>Waiting for approval</h2>` + waiting.map(card).join("") + (rest.length ? `<h2>Earlier</h2>` : ""));
         else box.insertAdjacentHTML("beforeend", waiting.map(card).join(""));
         box.insertAdjacentHTML("beforeend", rest.map(card).join(""));
         moreBox.innerHTML = data.next ? `<button class="btn secondary block">Show older</button>` : "";
@@ -536,7 +540,7 @@
       const act = async (btn, path, body, working) => {
         btn.disabled = true;
         msg.innerHTML = `<p class="notice">${working}</p>`;
-        try { await api("/posts/" + encodeURIComponent(p.id) + path, { method: "POST", body }); detail(p.id); }
+        try { await api("/posts/" + encodeURIComponent(p.id) + path, { method: "POST", body }); if (ctx.refreshApprovals) ctx.refreshApprovals(true); detail(p.id); }
         catch (e) { btn.disabled = false; msg.innerHTML = `<p class="notice error">${esc(e.message)}</p>`; }
       };
       const show = document.getElementById("show");
@@ -582,6 +586,23 @@
       if (reject) reject.onclick = () => act(reject, "/reject", { note: document.getElementById("note").value }, "Saving…");
     }
 
-    return { list, compose, detail };
+    // -- approvals (admins): posts held by the checker or refused by Facebook --
+
+    async function approvals() {
+      setTab("approvals");
+      if (!isAdmin()) { location.hash = "#/posts"; return; }
+      view.innerHTML = `
+        <h1>Approvals</h1>
+        <p class="small">Posts the checker held because they could get the page in trouble, and posts Facebook refused. Open one to approve, edit or turn it down.</p>
+        <div id="items"><p class="muted">Loading…</p></div>`;
+      const box = document.getElementById("items");
+      try {
+        const data = await api("/posts?waiting=1");
+        box.innerHTML = data.posts.length ? data.posts.map(card).join("") : `<p class="muted">Nothing waiting. 🎉</p>`;
+        if (ctx.refreshApprovals) ctx.refreshApprovals(true);
+      } catch (e) { box.innerHTML = `<p class="notice error">Could not load: ${esc(e.message)}</p>`; }
+    }
+
+    return { list, compose, detail, approvals };
   };
 })();

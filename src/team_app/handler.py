@@ -152,7 +152,7 @@ def route(event, method, path, store, http, send, wait=None, deps=None):
         store.end_session(token)
         return _json(200, {"ok": True}, cookies=[_cookie(SESSION_COOKIE, "", max_age=0)])
     if path == "/api/me" and method == "GET":
-        return _json(200, me(member))
+        return _json(200, me(member, store))
     if member.get("status") != "active":
         return _json(403, {"error": "waiting for an admin", "status": member.get("status")})
 
@@ -321,12 +321,14 @@ def _finish_login(store: Store, member: dict | None, person: dict | None, clear_
 
 # -- the rest ----------------------------------------------------------------
 
-def me(member: dict) -> dict:
+def me(member: dict, store: Store | None = None) -> dict:
     return {
         "fb_id": member["fb_id"], "name": member.get("name", ""), "role": member.get("role", "user"),
         "status": member.get("status", "pending"), "categories": member.get("categories") or [],
         "catalogue": categories.catalogue(),
         "ad": posts.allowance(member),
+        # Admins: how many posts wait for them (held by the checker, or refused by Facebook).
+        "approvals": posts.waiting_count(store) if store is not None and member.get("role") == "admin" else 0,
     }
 
 

@@ -172,7 +172,10 @@ post it to The Looking Glass Shrewsbury Facebook page.
   Sophie's post holds it ("Held for a check"): admins get a notification, can
   edit the text and Visible switch, then **Approve and post** or **Turn it
   down** with a note; the author is told either way. Admins only get the note.
-  If the checker is down, the post goes on unchecked. A user's post must
+  If the checker is down, the post goes on unchecked. Admins have an **Approvals** tab
+  (held posts, and users' posts Facebook refused) with a count on the tab and
+  on the app icon, and a notification "Approval needed: <name>'s post" on
+  every phone where they switched notifications on in Settings. A user's post must
   carry a check of exactly its words and photos (the server enforces it).
 - **Posts go on Facebook only.** Instagram cannot hide a post, and posting
   there needs `instagram_content_publish`. Adverts do show on Instagram (below).
