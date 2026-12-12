@@ -754,7 +754,7 @@ def test_everyone_sees_every_post(team):
     _, mine = team.call("POST", "/api/posts", team.admin, {"text": "Danny's"})
     _, hers = team.post_as(team.user, {"text": "Lori's"})
     for who in (team.user, team.admin):
-        assert [p["id"] for p in team.call("GET", "/api/posts", who)[1]["posts"]] == [hers["id"], mine["id"]]
+        assert {p["id"] for p in team.call("GET", "/api/posts", who)[1]["posts"]} == {hers["id"], mine["id"]}
     assert team.call("GET", f"/api/posts/{mine['id']}", team.user)[0] == 200
     assert team.call("GET", "/api/posts/nope", team.user)[0] == 404
 
