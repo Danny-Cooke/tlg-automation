@@ -7,7 +7,7 @@
 
   const ARTISTS = ["Jess", "Carmen", "Sav", "Amber", "Lori-Dee", "Sophie", "Bernadette", "Elissa", "Drew"];
   const STATUS = {
-    pending: "Held for a check",
+    pending: "Waiting for approval",
     published: "On Facebook",
     hidden: "Hidden test post",
     rejected: "Not approved",
@@ -232,7 +232,7 @@
       setTab("posts");
       view.innerHTML = `
         <div class="row-head"><h1>Posts</h1><a class="btn" href="#/posts/new">New post</a></div>
-        <p class="small">${isAdmin() ? "Everyone's posts and adverts. Posts the checker held wait here for an admin." : "Your posts and adverts."}</p>
+        <p class="small">Everyone's posts and adverts. Open one to boost it. ${isAdmin() ? "Lori-Dee's and Sophie's posts wait for an admin before they go on." : "Your posts go on once Jess, Carmen or Danny approves them."}</p>
         <div id="items"><p class="muted">Loading…</p></div><div id="more"></div>`;
       const box = document.getElementById("items");
       const moreBox = document.getElementById("more");
@@ -244,7 +244,7 @@
         if (!data.posts.length && !box.children.length) box.innerHTML = `<p class="muted">No posts yet.</p>`;
         const waiting = data.posts.filter((p) => p.waiting);
         const rest = data.posts.filter((p) => !p.waiting);
-        if (waiting.length && isAdmin()) box.insertAdjacentHTML("beforeend", `<h2>Waiting for approval</h2>` + waiting.map(card).join("") + (rest.length ? `<h2>Earlier</h2>` : ""));
+        if (waiting.length) box.insertAdjacentHTML("beforeend", `<h2>Waiting for approval</h2>` + waiting.map(card).join("") + (rest.length ? `<h2>Earlier</h2>` : ""));
         else box.insertAdjacentHTML("beforeend", waiting.map(card).join(""));
         box.insertAdjacentHTML("beforeend", rest.map(card).join(""));
         moreBox.innerHTML = data.next ? `<button class="btn secondary block">Show older</button>` : "";
@@ -261,7 +261,7 @@
       view.innerHTML = `
         <p><a href="#/posts">‹ Posts</a></p>
         <h1>New post</h1>
-        <p class="small">Goes on The Looking Glass Facebook page. Instagram comes later.</p>
+        <p class="small">Goes on The Looking Glass Facebook page. Instagram comes later.${admin ? "" : " Jess, Carmen or Danny approves it first."}</p>
 
         <h2>1. Photos</h2>
         <div class="thumbs" id="thumbs"></div>
@@ -293,7 +293,7 @@
         <div id="boostbox" ${draft.boostOn ? "" : "hidden"}></div>
         <div id="postmsg"></div>
         <div id="advice"></div>
-        <button class="btn block" id="submit">Post to Facebook</button>
+        <button class="btn block" id="submit">${admin ? "Post to Facebook" : "Send for approval"}</button>
         <p><button class="btn danger block" id="clear">Start again</button></p>`;
 
       const $ = (id) => document.getElementById(id);
@@ -312,7 +312,7 @@
       const showBoost = () => {
         $("boostbox").hidden = !draft.boostOn;
         if (draft.boostOn && !editorDrawn) { boostEditor($("boostbox"), draft.boost); editorDrawn = true; }
-        $("submit").textContent = draft.boostOn ? "Post and boost" : "Post to Facebook";
+        $("submit").textContent = admin ? (draft.boostOn ? "Post and boost" : "Post to Facebook") : "Send for approval";
       };
       $("boostOn").onchange = () => { draft.boostOn = $("boostOn").checked; showBoost(); };
       showBoost();
@@ -349,8 +349,8 @@
       $("clear").onclick = () => { draft = blank(); compose(); };
 
       // Post: the checker looks first (about 10-20 s). Nothing found: it goes
-      // straight on. Otherwise one short note: change it, or post anyway
-      // (a serious finding from a non-admin is held for an admin instead).
+      // straight on (a user's post to the admins for approval). Otherwise one
+      // short note: change it, or send it anyway.
       $("submit").onclick = async () => {
         keep();
         const msg = $("postmsg");
@@ -365,12 +365,12 @@
         catch (e) { $("submit").disabled = false; msg.innerHTML = `<p class="notice error">${esc(e.message)}</p>`; return; }
         if (check.verdict === "warn" || check.verdict === "serious") {
           msg.innerHTML = "";
-          const held = check.verdict === "serious" && !admin;
+          const held = !admin;
           $("advice").innerHTML = `
             <div class="notice ${check.verdict === "serious" ? "error" : ""} advice">
               <strong>${check.verdict === "serious" ? "This could get the page in trouble" : "Worth a look before it goes on"}</strong>
               <ul>${check.issues.map((i) => `<li>${esc(i.what)} <em>${esc(i.fix)}</em></li>`).join("")}</ul>
-              ${held ? `<p class="small">If you send it as it is, Jess, Carmen or Danny will look at it before it goes on.</p>` : ""}
+              ${held ? `<p class="small">If you send it as it is, Jess, Carmen or Danny will see this note when they approve it.</p>` : ""}
               <div class="actions"><button class="btn secondary" id="fixit">Change it</button>
                 <button class="btn ${check.verdict === "serious" ? "danger" : ""}" id="anyway">${held ? "Send it to them" : "Post anyway"}</button></div>
             </div>`;
@@ -386,7 +386,7 @@
         const msg = $("postmsg");
         $("advice").innerHTML = "";
         $("submit").disabled = true;
-        msg.innerHTML = `<p class="notice">${body.boost ? "Posting and starting the advert…" : "Posting to Facebook…"}</p>`;
+        msg.innerHTML = `<p class="notice">${!admin ? "Sending it for approval…" : body.boost ? "Posting and starting the advert…" : "Posting to Facebook…"}</p>`;
         try {
           const post = await api("/posts", { method: "POST", body: { ...body, check: job } });
           draft = blank();
@@ -522,6 +522,7 @@
             ${p.check && p.check.issues && p.check.issues.length ? `<dt>The checker said</dt><dd><ul class="plain">${p.check.issues.map((i) => `<li>${esc(i.what)} <em>${esc(i.fix)}</em></li>`).join("")}</ul></dd>` : ""}
           </dl>
           ${link ? `<p><a class="btn secondary block" href="${esc(link)}" target="_blank" rel="noopener">Open on Facebook</a></p>` : ""}
+          ${p.status === "pending" && !admin ? `<p class="small">Waiting for Jess, Carmen or Danny to approve it. You can boost it once it is on Facebook.</p>` : ""}
           ${p.status === "hidden" ? `<p class="small">Hidden: on the page but only admins can see it.</p>` : ""}
           ${p.status === "hidden" && admin ? `<p><button class="btn block" id="show">Make it visible to the public</button></p>` : ""}
           ${boosts.length ? `<h2>Adverts</h2>${boosts.slice().reverse().map(boostCard).join("")}` : ""}
@@ -586,14 +587,14 @@
       if (reject) reject.onclick = () => act(reject, "/reject", { note: document.getElementById("note").value }, "Saving…");
     }
 
-    // -- approvals (admins): posts held by the checker or refused by Facebook --
+    // -- approvals (admins): users' posts and posts Facebook refused --
 
     async function approvals() {
       setTab("approvals");
       if (!isAdmin()) { location.hash = "#/posts"; return; }
       view.innerHTML = `
         <h1>Approvals</h1>
-        <p class="small">Posts the checker held because they could get the page in trouble, and posts Facebook refused. Open one to approve, edit or turn it down.</p>
+        <p class="small">Lori-Dee's and Sophie's posts, and posts Facebook refused. Open one to approve, edit or turn it down.</p>
         <div id="items"><p class="muted">Loading…</p></div>`;
       const box = document.getElementById("items");
       try {

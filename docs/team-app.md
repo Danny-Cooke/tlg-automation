@@ -161,22 +161,25 @@ post it to The Looking Glass Shrewsbury Facebook page.
 - **Visible to the public:** off by default. Off makes an **unpublished** Page
   post: on the Page, hidden from the public, seen by Page admins ("Open on
   Facebook" works for them). **Make it visible** publishes that same post later.
-- **Who posts (changed 2026-12-11):** everyone posts straight away. Before a
-  post goes on, the **checker** (Claude, `src/team_app/checker.py`, about
-  10-20 s in the background) looks at the photos and text for real copyright
-  or Meta-policy risks only: someone else's photo or watermark, brand logos
-  as the main image, song lyrics, before/after body shaming, medical claims,
-  Botox promoted to the public, nudity, share-to-win giveaways, a client's
-  personal details. Nothing found: no extra screen. A **warning**: one short
-  note, **Change it** or **Post anyway**. A **serious** finding on Lori-Dee's or
-  Sophie's post holds it ("Held for a check"): admins get a notification, can
+- **Who posts (changed 2026-12-12):** admins (Danny, Jess, Carmen) post
+  straight away. **Every** post from Lori-Dee or Sophie waits for an admin
+  ("Waiting for approval"): admins get a notification "Approval needed:
+  <name>'s post" on every phone where they switched notifications on, can
   edit the text and Visible switch, then **Approve and post** or **Turn it
-  down** with a note; the author is told either way. Admins only get the note.
-  If the checker is down, the post goes on unchecked. Admins have an **Approvals** tab
-  (held posts, and users' posts Facebook refused) with a count on the tab and
-  on the app icon, and a notification "Approval needed: <name>'s post" on
-  every phone where they switched notifications on in Settings. A user's post must
-  carry a check of exactly its words and photos (the server enforces it).
+  down** with a note; the author is told either way. Before sending, the
+  **checker** (Claude, `src/team_app/checker.py`, about 10-20 s in the
+  background) looks at the photos and text for real copyright or Meta-policy
+  risks only: someone else's photo or watermark, brand logos as the main
+  image, song lyrics, before/after body shaming, medical claims, Botox
+  promoted to the public, nudity, share-to-win giveaways, a client's personal
+  details. Nothing found: no extra screen. Otherwise one short note: **Change
+  it** or send it anyway; the findings stay on the post for the admin. If the
+  checker is down, the post is sent unchecked. A user's post must carry a
+  check of exactly its words and photos (the server enforces it). Admins have
+  an **Approvals** tab (users' posts, and posts Facebook refused) with a
+  count on the tab and on the app icon.
+- **Everyone sees every post** (changed 2026-12-12) in the Posts tab, whoever
+  wrote it, with its adverts.
 - **Posts go on Facebook only.** Instagram cannot hide a post, and posting
   there needs `instagram_content_publish`. Adverts do show on Instagram (below).
 - **If Facebook refuses,** the post is kept as "Facebook refused it" with
@@ -201,8 +204,10 @@ Separate from the bot's on purpose, so revoking one never stops the other.
 ## Adverts: boosting a post (built 2026-12-10)
 
 Tick **Boost it** on a new post, or open any post that is on Facebook
-(visible or hidden) and tap **Boost this post** / **Boost again** (which
-copies the last boost's settings). Code: `src/team_app/ads.py` (Meta calls),
+(visible or hidden), whoever wrote it, and tap **Boost this post** / **Boost
+again** (which copies the last boost's settings). A post still waiting for
+approval cannot be boosted from its page; a boost ticked when it was written
+starts when an admin approves it. Code: `src/team_app/ads.py` (Meta calls),
 boost endpoints in `posts.py`, the editor in `team-app/web/posts.js`.
 
 - **Budget and days:** the app shows the daily amount (total / days) and the
@@ -219,8 +224,8 @@ boost endpoints in `posts.py`, the editor in `team-app/web/posts.js`.
   for Facebook only. A hidden post can be boosted: it runs as a sponsored
   post without showing on the Page timeline.
 - **Reach estimate** from Meta updates as the settings change.
-- **Who boosts (changed 2026-12-11):** everyone, straight away, no
-  approvals. Lori-Dee and Sophie each have a **£60 advert limit** (admins have
+- **Who boosts (changed 2026-12-11, 2026-12-12):** everyone, on any post
+  that is on Facebook, straight away, no approvals. Lori-Dee and Sophie each have a **£60 advert limit** (admins have
   none; default `AD_LIMIT_PENCE` in `posts.py`, or `ad_limit_pence` on a
   member). A boost's whole budget comes off the limit when it starts; a boost
   that would go over is refused, with what is left. When someone runs out,

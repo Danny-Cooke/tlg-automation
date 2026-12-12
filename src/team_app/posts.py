@@ -5,7 +5,7 @@ checker, publishing to the Facebook Page and boosting posts as adverts. Each fun
     POST /api/media                     {"data": "<base64 jpeg/png>"} -> {"id", "url"}
     POST /api/posts/suggest             {"brief", "artist", "media": [ids], "draft", "change"} -> {"job"}
     GET  /api/posts/suggest/{job}       {"status": "working"|"done"|"failed", "suggestions": [...], "error"}
-    GET  /api/posts                     newest first; admins see everyone's, users their own; ?before=<cursor>
+    GET  /api/posts                     newest first, everyone's posts for everyone; ?before=<cursor>, ?waiting=1 (admins)
     POST /api/posts                     {"text", "media": [ids], "visible": bool}
     GET  /api/posts/{id}
     POST /api/posts/{id}/approve        admins: {"visible": bool, "text": optional edit}
@@ -13,20 +13,21 @@ checker, publishing to the Facebook Page and boosting posts as adverts. Each fun
     POST /api/posts/{id}/visible        admins: publish a hidden post
     POST /api/posts/check               {"text", "media"} -> {"job"}: the content checker (checker.py)
     GET  /api/posts/check/{job}         {"status", "verdict": "ok"|"warn"|"serious", "issues": [...], "error"}
-    POST /api/posts/{id}/boost          {boost settings}: starts the advert (users: within their limit)
+    POST /api/posts/{id}/boost          {boost settings}: anyone, on any post that is on Facebook (users: within their limit)
     POST /api/posts/{id}/boosts/{b}/retry     the asker or an admin: try a failed boost again
     POST /api/posts/{id}/boosts/{b}/stop      the asker or an admin: end a running advert early
     GET  /api/ads/search?kind=interest|place&q=   Meta's interests and UK places
     POST /api/ads/estimate              {boost settings} -> {"low", "high"} people
 
-Who does what (user, 2026-12-11): everyone posts and boosts straight away.
-Before a post goes on, the checker (Claude) looks for real copyright or
-Meta-policy risks: nothing found, no extra screen; a "warn" is advice the
-person can post past; a "serious" finding holds Lori-Dee's or Sophie's post
-for an admin (Danny, Jess, Carmen), who is notified and approves or turns it
-down. Admins only get the advice. A user's post must carry a finished check
-of exactly its words and photos (`check`, a job id); if the checker is down
-the post goes on unchecked.
+Who does what (user, 2026-12-12): every post from a user (Lori-Dee, Sophie)
+waits for an admin (Danny, Jess, Carmen), who is notified and approves (with
+edits) or turns it down; admins post straight away. Before sending, the
+checker (Claude) looks for real copyright or Meta-policy risks and the
+person sees its advice; its findings stay on the post for the admin. A
+user's post must carry a finished check of exactly its words and photos
+(`check`, a job id); if the checker is down the post is sent unchecked.
+Everyone sees every post, and anyone can boost any post that is on
+Facebook, users within their advert limit.
 
 "Visible" off makes an unpublished Page post: on the Page, hidden from the
 public, seen by admins; "Make visible" publishes that same post. Posts go on
@@ -40,13 +41,13 @@ admins are told; once she has paid, an admin resets her limit on the Team
 page (POST /api/team/{fb_id}/ad-reset), which keeps a record.
 
 Boosts (adverts, see ads.py) live on their post, `post["boosts"]`, newest
-last. Boost statuses: pending (on a held post: starts when an admin approves
+last. Boost statuses: pending (on a waiting post: starts when an admin approves
 the post), rejected, failed (Meta refused, or over the limit; can be tried
 again), review (Meta is checking it), running, problem, refused (Meta turned
 it down), stopped, finished. Results (spend, reach, clicks) are read from
 Meta when a post is opened, at most every few minutes.
 
-Post statuses: pending (held by the checker, waiting for an admin), published (public), hidden
+Post statuses: pending (a user's post, waiting for an admin), published (public), hidden
 (unpublished test post), rejected, failed (Facebook refused; the error is kept
 and an admin can try again with approve).
 """
@@ -250,7 +251,7 @@ def list_posts(query: dict, member: dict, store: Store) -> tuple[int, dict]:
         for post in page:
             if len(items) == PAGE:
                 break
-            if (admin or _mine(post, member)) and (not only_waiting or _needs_admin(post)):
+            if not only_waiting or _needs_admin(post):
                 items.append(_view(post))
             before = post["GSI1SK"]
         else:
@@ -260,15 +261,9 @@ def list_posts(query: dict, member: dict, store: Store) -> tuple[int, dict]:
     return 200, {"posts": items, "next": before if (more or len(items) == PAGE) else ""}
 
 
-def _mine(post: dict, member: dict) -> bool:
-    """The author's, or one they asked to boost."""
-    return post.get("author_fb_id") == member["fb_id"] or any(
-        b.get("requested_by_fb_id") == member["fb_id"] for b in post.get("boosts") or [])
-
-
 def get_post(post_id: str, member: dict, store: Store, http=None) -> tuple[int, dict]:
     post = store.post(post_id)
-    if not post or not (_is_admin(member) or _mine(post, member)):
+    if not post:
         return 404, {"error": "not found"}
     post = _public(post)
     if _refresh_boosts(post, http):
@@ -303,23 +298,20 @@ def create(body: dict, member: dict, store: Store, bucket, http=None, send=None)
         if over:
             return 400, {"error": over}
         post["boosts"].append(new)
-    if not admin and check and check["verdict"] == "serious":
+    if not admin:
         store.put_post(post)
         _tell_admins(post, store, send)
-        log.info("Post %s from %s held by the checker", post["id"], post["author_name"])
+        log.info("Post %s from %s waits for an admin", post["id"], post["author_name"])
         return 200, _view(post)
     status, out = _publish(post, store, bucket, http)
     if status == 200 and post["boosts"]:
         _launch(post, post["boosts"][-1], member, store, http, send)
         out = _view(post)
-    elif status != 200 and not admin:
-        _tell_admins(post, store, send, {"title": f"Approval needed: Facebook refused {post.get('author_name') or 'someone'}'s post",
-                                         "body": post.get("error", "")[:120], "url": f"/#/posts/{post['id']}", "tag": f"post-{post['id']}"})
     return status, out
 
 
 def approve(post_id: str, body: dict, admin: dict, store: Store, bucket, http=None, send=None) -> tuple[int, dict]:
-    """A post the checker held (or one Facebook refused): post it, with its boost unless the admin unticks it."""
+    """A user's post waiting for an admin (or one Facebook refused): post it, with its boost unless the admin unticks it."""
     post = store.post(post_id)
     if not post:
         return 404, {"error": "not found"}
@@ -482,9 +474,9 @@ def _launch(post: dict, boost: dict, actor: dict, store: Store, http=None, send=
 
 
 def boost(post_id: str, body: dict, member: dict, store: Store, http=None, send=None) -> tuple[int, dict]:
-    """Boost a post that is on Facebook (or boost it again)."""
+    """Boost any post that is on Facebook (or boost it again)."""
     post = store.post(post_id)
-    if not post or not (_is_admin(member) or _mine(post, member)):
+    if not post:
         return 404, {"error": "not found"}
     post = _public(post)
     if post.get("status") not in ("published", "hidden") or not post.get("fb_post_id"):

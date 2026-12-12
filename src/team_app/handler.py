@@ -327,7 +327,7 @@ def me(member: dict, store: Store | None = None) -> dict:
         "status": member.get("status", "pending"), "categories": member.get("categories") or [],
         "catalogue": categories.catalogue(),
         "ad": posts.allowance(member),
-        # Admins: how many posts wait for them (held by the checker, or refused by Facebook).
+        # Admins: how many posts wait for them (every user post, and posts Facebook refused).
         "approvals": posts.waiting_count(store) if store is not None and member.get("role") == "admin" else 0,
     }
 

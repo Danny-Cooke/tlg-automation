@@ -5,6 +5,15 @@ open: nothing below is built until the user says so, except where marked.
 Started 2026-10-19. Design reasoning lives in `docs/decisions.md`; Fresha
 facts in `knowledge/`.
 
+## Where things stand (2026-12-12)
+
+- **Team app posts (uncommitted, not deployed):** every post from a user
+  (Lori-Dee, Sophie) now waits for an admin (Danny, Jess, Carmen), not only
+  ones the checker flags; everyone sees every post; anyone can boost any post
+  that is on Facebook (users from their own £60 limit). `src/team_app/posts.py`,
+  `team-app/web/posts.js`, tests, `docs/team-app.md`. Team-app tests pass
+  (61, under a stand-in runner; no pytest in WSL); JS not syntax-checked (no node).
+
 ## Where things stand (2026-12-09)
 
 Uncommitted in the working tree (the user commits; nothing deployed):

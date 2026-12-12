@@ -2,10 +2,10 @@
 Page, Claude looks at the photos and text for real copyright or Meta-policy
 risks that could get the Page restricted or banned, and says so briefly.
 
-It advises; it does not nag. Nothing found: the post goes straight on with no
-extra screen. "warn": a short note, the person can post anyway. "serious"
-(a clear breach): for Lori-Dee and Sophie the post is held for an admin;
-admins get the note and decide.
+It advises; it does not nag. Nothing found: no extra screen. "warn" or
+"serious": a short note, and the person changes it or sends it anyway.
+Every post from Lori-Dee or Sophie waits for an admin regardless (user,
+2026-12-12); the findings stay on the post for the admin to read.
 
 Same Claude Platform on AWS workspace and model as the writer (writer.py).
 """
