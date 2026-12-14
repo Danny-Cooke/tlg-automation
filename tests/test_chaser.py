@@ -91,9 +91,10 @@ def test_live_run_texts_once_per_appointment_and_skips_the_newly_confirmed():
     assert out["chased"] == 1 and out["confirmed_meanwhile"] == 1 and out["failed"] == 0
     assert len(sms.sent) == 1 and sms.sent[0]["DestinationPhoneNumber"] == "+447700900001"
     assert sms.sent[0]["MessageType"] == "TRANSACTIONAL" and sms.sent[0]["OriginationIdentity"] == "TLG-BEAUTY"
-    assert sms.sent[0]["MessageBody"] == ("Hi, just a gentle reminder that your appointment with us is in 3 days time and you haven't "
-                                          "confirmed your appointment with us yet in Fresha - TLG Beauty")
-    assert len(sms.sent[0]["MessageBody"]) <= 160 and sms.sent[0]["MessageBody"].isascii()  # one SMS
+    assert sms.sent[0]["MessageBody"] == ("Hi! We're looking forward to seeing you in 3 days! Just a little reminder to confirm your "
+                                          "appointment via Fresha. Simply search your emails for “The Looking Glass Beauty”. "
+                                          "Thank you! x – TLG Beauty")
+    assert len(sms.sent[0]["MessageBody"]) == 197  # curly quotes and the dash make it Unicode: 3 SMS parts
     assert table.rows["1"]["chased"] == [{"appointment_id": "a1", "at": int(NOW.timestamp())}]
     assert f.reminded == []
     # The next run (09:00 the day after) and the one after: nobody is nudged twice.

@@ -720,7 +720,8 @@ marketing like a walk-in. Not yet: a dry run on the live Page.
 **Changed 2026-12-02 (see `docs/decisions.md` of that date); the rest of
 this section is the 48-hour design it replaces.** Runs at 09:00 and 17:00
 London (`chaser_schedule`), nudges an unconfirmed appointment once when it
-comes within 72 hours, with the user's fixed wording, from the sender ID
+comes within 72 hours, with the user's fixed wording (new wording
+2026-12-14, `DEFAULT_TEXT` in `src/clients/chaser.py`), from the sender ID
 TLG-BEAUTY (`chaser_sender_id`, requested in the account the same day).
 Texts only between 09:00 and 17:15. `chaser_send_texts` now defaults to
 true: the SMS sandbox was left (checked 2026-12-02), so the first deploy

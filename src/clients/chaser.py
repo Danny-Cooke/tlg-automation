@@ -45,8 +45,8 @@ WINDOW_HOURS = 24  # ...and no nearer than LEAD_HOURS - WINDOW_HOURS: one booked
 SEND_FROM, SEND_UNTIL = dt.time(9, 0), dt.time(17, 15)  # London; the 17:00 run needs a little room
 UNCONFIRMED = "UNCONFIRMED"  # Fresha's status for "booked, card confirmation still requested"
 DEFAULT_SUBJECT = "Please confirm your appointment"
-DEFAULT_TEXT = ("Hi, just a gentle reminder that your appointment with us is in 3 days time and you haven't confirmed "
-                "your appointment with us yet in Fresha - TLG Beauty")
+DEFAULT_TEXT = ("Hi! We're looking forward to seeing you in 3 days! Just a little reminder to confirm your appointment "
+                "via Fresha. Simply search your emails for “The Looking Glass Beauty”. Thank you! x – TLG Beauty")
 PROJECTION = ("client_id", "name", "first_name", "mobile", "upcoming", "chased", "in_fresha", "blocked")
 
 

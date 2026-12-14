@@ -1148,3 +1148,13 @@ no App Review. The first person to sign in becomes admin; everyone else is
 let in by an admin, so a stranger with a role on the Meta app still cannot
 see anything. Web push is hand-written on `cryptography` because pywebpush
 and its dependencies have no wheels and the Lambda bundle takes wheels only.
+
+## 2026-12-14: new wording for the confirmation chaser
+
+The user changed the chaser text to: "Hi! We're looking forward to seeing
+you in 3 days! Just a little reminder to confirm your appointment via
+Fresha. Simply search your emails for “The Looking Glass Beauty”. Thank
+you! x – TLG Beauty". Kept exactly as given, curly quotes and dash
+included, so the text is Unicode (UCS-2): 197 characters, three SMS parts
+per client instead of one. Straight quotes and a hyphen would make it two
+parts. Timing, sender and once-only rule unchanged (2026-12-02 entry).
