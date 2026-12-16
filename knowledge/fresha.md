@@ -67,6 +67,13 @@ Fresha's hours because those are the bookable ones. See open-questions.
   `rating` went, and each team member gained `ratingV2` (`value`,
   `valueFormatted`). The Fresha watch texted "something has changed" at 12:30.
   Nothing of ours reads those fields; all four watch checks passed afterwards.
+  On 14 Dec 2026 (about 16:30 UTC) Fresha moved the venue page's data:
+  `props.pageProps.data` went; the same location record is now at
+  `props.pageProps.dehydratedState.queries[]` (the one whose
+  `queryKey[0].operationName` is `Location_Page_Query`), under
+  `state.data.result.location`. The team list inside it is unchanged. The menu
+  sync failed and the watch texted BROKEN; `fresha_public.venue_location`
+  reads either layout (fixed 15 Dec).
 - Fresha has no public API or webhooks. It does have native Google Calendar
   sync per team member (see `docs/calendar-sync.md`). The partner dashboard
   runs on an internal GraphQL gateway that can create and cancel appointments;

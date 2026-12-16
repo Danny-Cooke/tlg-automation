@@ -21,7 +21,11 @@ def venue_html(team, extra_location=None):
     nodes = [{"node": {"displayName": n, "employeeId": i, "jobTitle": r, "avatar": {}}} for i, n, r in team]
     location = {"name": "The Looking Glass Beauty", "employeeProfiles": {"edges": nodes}, "images": []}
     location.update(extra_location or {})
-    data = {"props": {"pageProps": {"data": {"location": location}}}}
+    query = {
+        "queryKey": [{"operationName": "Location_Page_Query", "hash": "x", "variables": {"slug": "s"}}],
+        "state": {"data": {"result": {"location": location}, "variables": {}}},
+    }
+    data = {"props": {"pageProps": {"key": "k", "dehydratedState": {"queries": [query]}}}}
     return f'<html><script id="__NEXT_DATA__" type="application/json">{json.dumps(data)}</script></html>'
 
 

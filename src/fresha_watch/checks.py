@@ -47,7 +47,7 @@ def check_venue_page(http, venue_url: str) -> CheckResult:
         return CheckResult(name, False, f"venue page returned HTTP {resp.status_code}")
     try:
         data = fresha_public.venue_data(resp.text)
-        location = data["props"]["pageProps"]["data"]["location"]
+        location = fresha_public.venue_location(data)
         team = fresha_public.team_from_data(data)
     except (FreshaError, KeyError, TypeError) as exc:
         return CheckResult(name, False, f"venue page changed: {exc}")

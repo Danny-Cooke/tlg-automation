@@ -5,6 +5,16 @@ open: nothing below is built until the user says so, except where marked.
 Started 2026-10-19. Design reasoning lives in `docs/decisions.md`; Fresha
 facts in `knowledge/`.
 
+## Where things stand (2026-12-15)
+
+- **Fresha moved the venue page's data on 14 Dec** (see `knowledge/fresha.md`):
+  menu sync failing since ~17:00 UTC 14 Dec, watch texted BROKEN. Fixed
+  locally in `src/menu_sync/fresha_public.py` (`venue_location`, both
+  layouts) and `src/fresha_watch/checks.py`; tests updated, proven live
+  15 Dec. **Uncommitted, not deployed.** After deploy the watch will send
+  one RECOVERED (and likely one CHANGED, the location record's keys moved on)
+  message.
+
 ## Where things stand (2026-12-12)
 
 - **Team app posts (uncommitted, not deployed):** every post from a user

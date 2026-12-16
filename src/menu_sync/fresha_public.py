@@ -107,9 +107,38 @@ def parse_team(html: str) -> list[TeamMember]:
     return team_from_data(venue_data(html))
 
 
-def team_from_data(data: dict) -> list[TeamMember]:
+LOCATION_PAGE_OPERATION = "Location_Page_Query"
+
+
+def venue_location(data: dict) -> dict:
+    """The location record from the venue page's Next.js data.
+
+    Since 14 Dec 2026 Fresha ships it as a dehydrated React Query result:
+    props.pageProps.dehydratedState.queries[] where queryKey[0].operationName
+    is Location_Page_Query, at state.data.result.location. Before that it was
+    props.pageProps.data.location; kept as a fallback.
+    """
     try:
-        edges = data["props"]["pageProps"]["data"]["location"]["employeeProfiles"]["edges"]
+        page = data["props"]["pageProps"]
+    except (KeyError, TypeError) as exc:
+        raise FreshaError(f"venue data has no pageProps: {exc}") from exc
+    for query in (page.get("dehydratedState") or {}).get("queries") or []:
+        key = query.get("queryKey") or []
+        if key and isinstance(key[0], dict) and key[0].get("operationName") == LOCATION_PAGE_OPERATION:
+            try:
+                return query["state"]["data"]["result"]["location"]
+            except (KeyError, TypeError) as exc:
+                raise FreshaError(f"{LOCATION_PAGE_OPERATION} has no result.location: {exc}") from exc
+    try:
+        return page["data"]["location"]
+    except (KeyError, TypeError) as exc:
+        raise FreshaError(f"location record not where expected in venue data: {exc}") from exc
+
+
+def team_from_data(data: dict) -> list[TeamMember]:
+    location = venue_location(data)
+    try:
+        edges = location["employeeProfiles"]["edges"]
     except (KeyError, TypeError) as exc:
         raise FreshaError(f"team list not where expected in venue data: {exc}") from exc
     team = []

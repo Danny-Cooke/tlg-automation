@@ -14,9 +14,19 @@ VENUE = "https://www.fresha.com/en-GB/a/the-looking-glass-beauty-shrewsbury-rous
 # ---------------------------------------------------------------------------
 
 
-def venue_html(team):
+def location_page(location):
+    """The venue page's data as Fresha ships it since 14 Dec 2026."""
+    query = {
+        "queryKey": [{"operationName": "Location_Page_Query", "hash": "x", "variables": {"slug": "s"}}],
+        "state": {"data": {"result": {"geolocation": None, "location": location}, "variables": {}}},
+    }
+    return {"props": {"pageProps": {"key": "k", "dehydratedState": {"queries": [query]}}}}
+
+
+def venue_html(team, old_layout=False):
     nodes = [{"node": {"displayName": n, "employeeId": i, "jobTitle": r, "avatar": {}}} for i, n, r in team]
-    data = {"props": {"pageProps": {"data": {"location": {"employeeProfiles": {"edges": nodes}}}}}}
+    location = {"employeeProfiles": {"edges": nodes}}
+    data = {"props": {"pageProps": {"data": {"location": location}}}} if old_layout else location_page(location)
     return f'<html><script id="__NEXT_DATA__" type="application/json">{json.dumps(data)}</script></html>'
 
 
@@ -97,6 +107,17 @@ def test_parse_team_reads_next_data():
 def test_parse_team_fails_loudly_when_page_changes():
     with pytest.raises(fresha_public.FreshaError):
         fresha_public.parse_team("<html>no data</html>")
+
+
+def test_parse_team_still_reads_the_layout_before_dec_2026():
+    team = fresha_public.parse_team(venue_html(TEAM, old_layout=True))
+    assert [t.name for t in team] == ["Jess", "Lori-Dee", "Sav"]
+
+
+def test_parse_team_fails_loudly_when_neither_layout_is_there():
+    html = '<script id="__NEXT_DATA__" type="application/json">{"props": {"pageProps": {"dehydratedState": {"queries": []}}}}</script>'
+    with pytest.raises(fresha_public.FreshaError, match="location record not where expected"):
+        fresha_public.parse_team(html)
 
 
 def test_parse_menu_drops_featured_and_cleans_names():
